@@ -191,7 +191,7 @@ const UI = (() => {
   .settings-shortcut-label{margin-bottom:4px;font-weight:500}
   @media(max-width:940px){.settings-course{grid-template-columns:minmax(130px,1fr) minmax(130px,1fr) 56px 40px}}
   @media(max-width:1120px){.manage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  @media(max-width:1280px){.cal-layout{grid-template-columns:minmax(0,1fr)}.cal-aside{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}}
+  @media(max-width:1280px){.cal-layout{grid-template-columns:minmax(0,1fr)}.cal-aside{grid-template-columns:repeat(2,minmax(0,1fr))}.cal-aside>[aria-label='Found in announcements']{grid-column:1/-1;order:1}}
   .crs{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border-radius:8px}
   .crs.on{background:var(--acc-soft)} .crs.on b{font-weight:600}
   .dot{width:10px;height:10px;border-radius:3px;flex:none;display:inline-block}
@@ -232,6 +232,7 @@ const UI = (() => {
   .due .mt{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mute)}
   .chip{font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;white-space:nowrap} .chip.ok{color:var(--ok);background:var(--ok-soft)} .chip.warn{color:var(--warn);background:var(--warn-soft)}
   .ann{display:flex;gap:10px;padding:10px 8px;margin:2px -8px 0;border-radius:8px;border:0;background:none;width:calc(100% + 16px);text-align:left;cursor:pointer}
+  .tree-pane .ann{margin:2px 0 0;width:100%}
   .ann.sel{background:var(--acc-soft)}
   .ann .u{flex:none;margin-top:6px;width:8px;height:8px;border-radius:50%}
   .ann .pv{display:block;font-size:13px;color:var(--mute);line-height:1.4;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -422,7 +423,7 @@ const UI = (() => {
     return `<div class="brand"><span class="logo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><path d="M4 8h16v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M9 8V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg></span><span class="h">Satchel</span></div>
       <div class="sem">
         <button data-a="sem" aria-expanded="${S.semOpen}" ${S.semOpen ? 'aria-controls="semester-options"' : ''}><span><span class="lbl" style="display:block;font-size:11px">Semester</span><b>${esc(s.label)}</b></span><span aria-hidden="true">▾</span></button>
-        ${S.semOpen ? `<ul class="menu" id="semester-options">${vm.semesters.filter((x) => x.courses.length || x.key === s.key).map((x) => `<li><button data-a="pick" data-k="${esc(x.key)}" ${x.key === s.key ? 'aria-current="true"' : ''}><span>${esc(x.label)}</span><small style="color:var(--mute)">${x.courses.filter((course) => !vm.hidden.has(course.id)).length}</small></button></li>`).join('')}</ul>` : ''}
+        ${S.semOpen ? `<ul class="menu" id="semester-options">${vm.semesters.filter((x) => x.courses.length || x.key === s.key).map((x) => `<li><button data-a="pick" data-k="${esc(x.key)}" ${x.key === s.key ? 'aria-current="true"' : ''}><span>${esc(x.label)}${x.key === s.key ? ' ✓' : ''}</span><small style="color:var(--mute)">${((n) => n + (n === 1 ? ' course' : ' courses'))(x.courses.filter((course) => !vm.hidden.has(course.id)).length)}</small></button></li>`).join('')}</ul>` : ''}
       </div>
       <button class="btn side-search" data-a="search" aria-haspopup="dialog" aria-keyshortcuts="Control+K"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
         <div class="navl primary">${nav.map(([view, label]) => {
@@ -445,7 +446,7 @@ const UI = (() => {
   function weekCards(vm) {
     return `<section aria-labelledby="tw"><div class="ph" style="margin-bottom:6px"><h2 id="tw">${vm.isCurrent && vm.week ? (vm.cards.some((card) => card.kind === 'recent') ? 'This week' : `Week ${vm.week} in your courses`) : 'Your courses'}</h2></div>
       <div class="cards">${vm.cards.map((k) => {
-        const c = k.course, head = `<span class="c"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span><span class="course-label">${esc(c.code)} · ${esc(c.name)}</span></span>`;
+        const c = k.course, head = `<span class="c"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span><span class="course-label" title="${esc(c.code)}">${esc(c.name)} · ${esc(c.code)}</span></span>`;
         if (k.kind === 'loading') return `<div class="card" aria-busy="true">${head}<div class="skel" style="height:48px"></div></div>`;
         if (k.kind === 'week') return `<a class="card" href="#/course/${c.id}/content/m:${k.mod.id}">${head}<span class="m">${esc(Kit.cleanTitle(k.mod.title))}</span>
           <span class="d">${esc(Kit.range(k.mod.start, k.mod.end))}${k.files ? ` · ${k.files} file${k.files > 1 ? 's' : ''}` : ''}</span><span class="cta">Open week →</span></a>`;
@@ -527,7 +528,7 @@ const UI = (() => {
       ${S.syncing && vm.loading ? `<div class="panel" data-sync-panel><div class="ph"><h2>Getting your courses ready</h2><span class="sub" data-sync-count></span></div>${Kit.progressBar('Course sync')}<p class="note">This first sync reads every course once. After that, Satchel opens instantly and refreshes in the background.</p></div>` : ''}
       ${assessmentStrip(vm)}
       ${weekCards(vm)}
-      <div class="grid"><div>${duePanel(vm)}</div><div style="display:flex;flex-direction:column;gap:24px">${newsPanel(vm)}${feedbackPanel(vm)}${filesPanel(vm)}</div></div>
+      <div class="grid"><div style="display:flex;flex-direction:column;gap:24px">${duePanel(vm)}${filesPanel(vm)}</div><div style="display:flex;flex-direction:column;gap:24px">${newsPanel(vm)}${feedbackPanel(vm)}</div></div>
     </div>`;
   }
 
@@ -591,8 +592,8 @@ const UI = (() => {
       const href = announcement ? `#/course/${course.id}/news/${encodeURIComponent(item.sourceNewsId)}` : Kit.safeHref(item.href);
       return `<a class="due hov" href="${esc(href === '#' ? '#/course/' + course.id + '/due' : href)}" ${!announcement && href !== '#' ? 'target="_blank" rel="noopener"' : ''}>
         <span class="w">${esc(item.when)}</span><span><span class="tt">${esc(item.title)}</span><span class="mt">
-        <span class="dot" style="background:${course.color}" aria-hidden="true"></span>${esc(course.code)}</span></span>
-        <span class="sub">${announcement ? 'From announcement' : 'Brightspace'}</span>${!announcement && href !== '#' ? Kit.blankNote : ''}</a>`;
+        <span class="dot" style="background:${course.color}" aria-hidden="true"></span>${esc(course.name)} · ${announcement ? 'From an announcement' : 'Brightspace'}</span></span>
+        <span class="sub">${announcement ? 'Read →' : 'Open ↗'}</span>${!announcement && href !== '#' ? Kit.blankNote : ''}</a>`;
     }).join('');
     const dates = vm.suggested ? `<p class="note">${vm.suggested} ${vm.suggested === 1 ? 'date' : 'dates'} found in announcements · <a href="#/calendar">Review on Calendar →</a></p>` : '';
     return `<section class="panel assessment-strip" aria-labelledby="assessments"><div class="ph"><h2 id="assessments">Next assessment</h2></div>

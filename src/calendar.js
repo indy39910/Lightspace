@@ -115,15 +115,16 @@ const CalendarView = (() => {
     const additions = new Map([...Object.entries(vm.calendarAdds), ...latestAdditions]);
     const decorate = (item) => ({ ...item, first: startDay(item), last: endDay(item), course: vm.byId[item.ou].name, color: vm.byId[item.ou].color });
     const items = [...(vm.deadlines || []), ...additions.values()].filter((item) => vm.byId[item.ou]).map(decorate);
-    const from = first, until = last;
+    const ahead = mode === 'agenda' && month.slice(0, 7) === vm.today.slice(0, 7);
+    const from = ahead ? vm.today : first, until = ahead ? addDays(vm.today, 30) : last;
     const visible = items.filter((item) => !filters.has(item.ou) && intersectsDays(item, from, until));
-    model = { suggestions, visible, first, last };
+    model = { suggestions, visible, first: from, last: until };
     const selectedItems = byDay(items.filter((item) => !filters.has(item.ou)), selected);
     const paging = control('month', '-1', '‹', 'aria-label="Previous month"') + control('today', '', 'Today') + control('month', '1', '›', 'aria-label="Next month"');
     const actions = `<div class="row-gap"><div class="cal-switch" role="group" aria-label="View">${['month', 'agenda'].map((m) => control('mode', m, m === 'month' ? 'Month' : 'Agenda', 'aria-pressed="' + (mode === m) + '"')).join('')}</div>
-      <button class="btn pri" data-a="cal-export" title="${visible.length ? 'One-time export of the visible calendar' : 'Nothing to export in this view'}" ${visible.length ? '' : 'disabled'}>Download .ics</button></div>`;
+      <button class="btn" data-a="cal-export" title="${visible.length ? 'One-time export of the visible calendar' : 'Nothing to export in this view'}" ${visible.length ? '' : 'disabled'}>Download .ics</button></div>`;
     return `<div class="page calendar-wrap">
-      ${Kit.pageHead(`Calendar · ${vm.sem.label}${vm.week > 0 ? ' · Week ' + vm.week : ''}`, months.format(d), actions, paging)}
+      ${Kit.pageHead(`Calendar · ${vm.sem.label}${vm.week > 0 ? ' · Week ' + vm.week : ''}`, ahead ? 'Next 30 days' : months.format(d), actions, paging)}
       <div class="cal-layout">${mode === 'month' ? monthHTML(first, last, visible, vm) : agendaHTML(from, visible, vm)}
       <aside class="cal-aside"><section class="panel" aria-label="Selected day"><h2>${fullDay.format(date(selected))}</h2><div class="sub">${esc(Core.relDays(vm.today, selected))}${holidays[selected] ? ' · ' + esc(holidays[selected]) : ''}</div>
       ${selectedItems.length ? selectedItems.map((item) => eventDetails(item)).join('') : '<p class="note">Nothing due or scheduled.</p>'}${suggestions.length ? '' : '<p class="note">No dated assessments found in announcements.</p>'}</section>

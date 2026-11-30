@@ -1,6 +1,6 @@
 {
   "name": "betterbrightspace",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "description": "Satchel: an unofficial, read-only, faster front-end for NYP Brightspace, as a Tampermonkey userscript on the D2L API",
   "scripts": {

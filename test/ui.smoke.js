@@ -386,7 +386,7 @@ async function run() {
     await nav('#/').click();
     await heading('Good afternoon, Alex');
     const assessments = page.getByRole('region', { name: 'Next assessment' });
-    await assessments.getByRole('link', { name: /Sample Assessment.*From announcement/ }).waitFor();
+    await assessments.getByRole('link', { name: /Sample Assessment.*From an announcement/ }).waitFor();
     assert.equal(await assessments.getByRole('link', { name: /Sample Assessment/ }).getAttribute('href'), '#/course/200112/news/13');
     await checkView('home-assessments');
     const fetchCount = () => page.evaluate(() => fixture.calls.length);

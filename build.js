@@ -1,6 +1,6 @@
 // Concatenate src/ into dist/satchel.user.js (+ .meta.js, the header Tampermonkey checks for updates)
 const fs = require('fs');
-const pkg = { version: '0.3.1' };
+const pkg = { version: '0.3.2' };
 const REPO = 'https://github.com/indy39910/satchel';
 const header = `// ==UserScript==
 // @name         Satchel — fast Brightspace

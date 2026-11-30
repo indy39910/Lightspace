@@ -83,7 +83,7 @@ const Search = (() => {
           const module = entry.kind === 'module';
           add(entry.kind, module ? Kit.cleanTitle(entry.title) : entry.title, [entry.title, ...entry.path].join(' '), course + '/content/' + (module ? 'm:' : 'f:') + entry.id,
             module ? Kit.moduleHref(c.id, entry.id) : entry.kind === 'file' ? Kit.fileUrl(entry) : entry.href,
-            { ext: entry.ext, detail: entry.path.at(-1) || '' });
+            { ext: entry.ext, detail: Kit.cleanTitle(entry.path.at(-1) || '') });
         }
       }
     }
@@ -95,7 +95,10 @@ const Search = (() => {
   function repaint(reset = true) {
     if (reset) active = 0;
     const query = input.value.trim();
-    matches = Core.rankSearch(index, query);
+    const kindOrder = ['deadline', 'news', 'quiz', 'link', 'module', 'file'];
+    const groupOf = (entry) => kindOrder.indexOf(entry.kind === 'link' ? 'quiz' : entry.kind);
+    matches = Core.rankSearch(index, query).map((entry, rank) => ({ entry, rank }))
+      .sort((a, b) => groupOf(a.entry) - groupOf(b.entry) || a.rank - b.rank).map(({ entry }) => entry);
     count.textContent = query ? matches.length + (matches.length === 1 ? ' result' : ' results') : '';
     const groups = [];
     matches.forEach((entry, i) => {

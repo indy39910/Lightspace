@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Satchel — fast Brightspace
 // @namespace    https://github.com/indy39910
-// @version      0.3.1
+// @version      0.3.2
 // @description  A faster, cleaner front-end for NYP Brightspace, built on its own API. Unofficial and read-only. Open it at /d2l/home?satchel
 // @author       indy39910
 // @license      MIT
@@ -1756,15 +1756,16 @@ const CalendarView = (() => {
     const additions = new Map([...Object.entries(vm.calendarAdds), ...latestAdditions]);
     const decorate = (item) => ({ ...item, first: startDay(item), last: endDay(item), course: vm.byId[item.ou].name, color: vm.byId[item.ou].color });
     const items = [...(vm.deadlines || []), ...additions.values()].filter((item) => vm.byId[item.ou]).map(decorate);
-    const from = first, until = last;
+    const ahead = mode === 'agenda' && month.slice(0, 7) === vm.today.slice(0, 7);
+    const from = ahead ? vm.today : first, until = ahead ? addDays(vm.today, 30) : last;
     const visible = items.filter((item) => !filters.has(item.ou) && intersectsDays(item, from, until));
-    model = { suggestions, visible, first, last };
+    model = { suggestions, visible, first: from, last: until };
     const selectedItems = byDay(items.filter((item) => !filters.has(item.ou)), selected);
     const paging = control('month', '-1', '‹', 'aria-label="Previous month"') + control('today', '', 'Today') + control('month', '1', '›', 'aria-label="Next month"');
     const actions = `<div class="row-gap"><div class="cal-switch" role="group" aria-label="View">${['month', 'agenda'].map((m) => control('mode', m, m === 'month' ? 'Month' : 'Agenda', 'aria-pressed="' + (mode === m) + '"')).join('')}</div>
-      <button class="btn pri" data-a="cal-export" title="${visible.length ? 'One-time export of the visible calendar' : 'Nothing to export in this view'}" ${visible.length ? '' : 'disabled'}>Download .ics</button></div>`;
+      <button class="btn" data-a="cal-export" title="${visible.length ? 'One-time export of the visible calendar' : 'Nothing to export in this view'}" ${visible.length ? '' : 'disabled'}>Download .ics</button></div>`;
     return `<div class="page calendar-wrap">
-      ${Kit.pageHead(`Calendar · ${vm.sem.label}${vm.week > 0 ? ' · Week ' + vm.week : ''}`, months.format(d), actions, paging)}
+      ${Kit.pageHead(`Calendar · ${vm.sem.label}${vm.week > 0 ? ' · Week ' + vm.week : ''}`, ahead ? 'Next 30 days' : months.format(d), actions, paging)}
       <div class="cal-layout">${mode === 'month' ? monthHTML(first, last, visible, vm) : agendaHTML(from, visible, vm)}
       <aside class="cal-aside"><section class="panel" aria-label="Selected day"><h2>${fullDay.format(date(selected))}</h2><div class="sub">${esc(Core.relDays(vm.today, selected))}${holidays[selected] ? ' · ' + esc(holidays[selected]) : ''}</div>
       ${selectedItems.length ? selectedItems.map((item) => eventDetails(item)).join('') : '<p class="note">Nothing due or scheduled.</p>'}${suggestions.length ? '' : '<p class="note">No dated assessments found in announcements.</p>'}</section>
@@ -1920,7 +1921,7 @@ const Search = (() => {
           const module = entry.kind === 'module';
           add(entry.kind, module ? Kit.cleanTitle(entry.title) : entry.title, [entry.title, ...entry.path].join(' '), course + '/content/' + (module ? 'm:' : 'f:') + entry.id,
             module ? Kit.moduleHref(c.id, entry.id) : entry.kind === 'file' ? Kit.fileUrl(entry) : entry.href,
-            { ext: entry.ext, detail: entry.path.at(-1) || '' });
+            { ext: entry.ext, detail: Kit.cleanTitle(entry.path.at(-1) || '') });
         }
       }
     }
@@ -1932,7 +1933,10 @@ const Search = (() => {
   function repaint(reset = true) {
     if (reset) active = 0;
     const query = input.value.trim();
-    matches = Core.rankSearch(index, query);
+    const kindOrder = ['deadline', 'news', 'quiz', 'link', 'module', 'file'];
+    const groupOf = (entry) => kindOrder.indexOf(entry.kind === 'link' ? 'quiz' : entry.kind);
+    matches = Core.rankSearch(index, query).map((entry, rank) => ({ entry, rank }))
+      .sort((a, b) => groupOf(a.entry) - groupOf(b.entry) || a.rank - b.rank).map(({ entry }) => entry);
     count.textContent = query ? matches.length + (matches.length === 1 ? ' result' : ' results') : '';
     const groups = [];
     matches.forEach((entry, i) => {
@@ -2055,7 +2059,7 @@ const CoursesView = (() => {
   function courseCard(course, sem, vm) {
     const hidden = vm.hidden.has(course.id), pinned = vm.pinned.has(course.id);
     const upcoming = vm.deadlines?.find((d) => d.ou === course.id && d.day >= vm.today);
-    const info = [pinned ? 'Pinned' : '', hidden ? 'Hidden' : '', vm.unseenBy[course.id] ? vm.unseenBy[course.id] + ' new' : ''].filter(Boolean);
+    const info = [pinned ? 'Pinned' : '', hidden ? 'Hidden' : '', vm.unseenBy[course.id] ? vm.unseenBy[course.id] + (vm.unseenBy[course.id] === 1 ? ' new announcement' : ' new announcements') : ''].filter(Boolean);
     let status = '';
     if (upcoming) status = Core.fmtDay(upcoming.day) + ' · ' + upcoming.title;
     else if (course.end && Core.dayKey(course.end) < vm.today || sem.key !== 'other' && vm.curKey && sem.key < vm.curKey) status = 'Ended';
@@ -2475,7 +2479,7 @@ const UI = (() => {
   .settings-shortcut-label{margin-bottom:4px;font-weight:500}
   @media(max-width:940px){.settings-course{grid-template-columns:minmax(130px,1fr) minmax(130px,1fr) 56px 40px}}
   @media(max-width:1120px){.manage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  @media(max-width:1280px){.cal-layout{grid-template-columns:minmax(0,1fr)}.cal-aside{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}}
+  @media(max-width:1280px){.cal-layout{grid-template-columns:minmax(0,1fr)}.cal-aside{grid-template-columns:repeat(2,minmax(0,1fr))}.cal-aside>[aria-label='Found in announcements']{grid-column:1/-1;order:1}}
   .crs{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border-radius:8px}
   .crs.on{background:var(--acc-soft)} .crs.on b{font-weight:600}
   .dot{width:10px;height:10px;border-radius:3px;flex:none;display:inline-block}
@@ -2516,6 +2520,7 @@ const UI = (() => {
   .due .mt{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mute)}
   .chip{font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;white-space:nowrap} .chip.ok{color:var(--ok);background:var(--ok-soft)} .chip.warn{color:var(--warn);background:var(--warn-soft)}
   .ann{display:flex;gap:10px;padding:10px 8px;margin:2px -8px 0;border-radius:8px;border:0;background:none;width:calc(100% + 16px);text-align:left;cursor:pointer}
+  .tree-pane .ann{margin:2px 0 0;width:100%}
   .ann.sel{background:var(--acc-soft)}
   .ann .u{flex:none;margin-top:6px;width:8px;height:8px;border-radius:50%}
   .ann .pv{display:block;font-size:13px;color:var(--mute);line-height:1.4;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -2706,7 +2711,7 @@ const UI = (() => {
     return `<div class="brand"><span class="logo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><path d="M4 8h16v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M9 8V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg></span><span class="h">Satchel</span></div>
       <div class="sem">
         <button data-a="sem" aria-expanded="${S.semOpen}" ${S.semOpen ? 'aria-controls="semester-options"' : ''}><span><span class="lbl" style="display:block;font-size:11px">Semester</span><b>${esc(s.label)}</b></span><span aria-hidden="true">▾</span></button>
-        ${S.semOpen ? `<ul class="menu" id="semester-options">${vm.semesters.filter((x) => x.courses.length || x.key === s.key).map((x) => `<li><button data-a="pick" data-k="${esc(x.key)}" ${x.key === s.key ? 'aria-current="true"' : ''}><span>${esc(x.label)}</span><small style="color:var(--mute)">${x.courses.filter((course) => !vm.hidden.has(course.id)).length}</small></button></li>`).join('')}</ul>` : ''}
+        ${S.semOpen ? `<ul class="menu" id="semester-options">${vm.semesters.filter((x) => x.courses.length || x.key === s.key).map((x) => `<li><button data-a="pick" data-k="${esc(x.key)}" ${x.key === s.key ? 'aria-current="true"' : ''}><span>${esc(x.label)}${x.key === s.key ? ' ✓' : ''}</span><small style="color:var(--mute)">${((n) => n + (n === 1 ? ' course' : ' courses'))(x.courses.filter((course) => !vm.hidden.has(course.id)).length)}</small></button></li>`).join('')}</ul>` : ''}
       </div>
       <button class="btn side-search" data-a="search" aria-haspopup="dialog" aria-keyshortcuts="Control+K"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
         <div class="navl primary">${nav.map(([view, label]) => {
@@ -2729,7 +2734,7 @@ const UI = (() => {
   function weekCards(vm) {
     return `<section aria-labelledby="tw"><div class="ph" style="margin-bottom:6px"><h2 id="tw">${vm.isCurrent && vm.week ? (vm.cards.some((card) => card.kind === 'recent') ? 'This week' : `Week ${vm.week} in your courses`) : 'Your courses'}</h2></div>
       <div class="cards">${vm.cards.map((k) => {
-        const c = k.course, head = `<span class="c"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span><span class="course-label">${esc(c.code)} · ${esc(c.name)}</span></span>`;
+        const c = k.course, head = `<span class="c"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span><span class="course-label" title="${esc(c.code)}">${esc(c.name)} · ${esc(c.code)}</span></span>`;
         if (k.kind === 'loading') return `<div class="card" aria-busy="true">${head}<div class="skel" style="height:48px"></div></div>`;
         if (k.kind === 'week') return `<a class="card" href="#/course/${c.id}/content/m:${k.mod.id}">${head}<span class="m">${esc(Kit.cleanTitle(k.mod.title))}</span>
           <span class="d">${esc(Kit.range(k.mod.start, k.mod.end))}${k.files ? ` · ${k.files} file${k.files > 1 ? 's' : ''}` : ''}</span><span class="cta">Open week →</span></a>`;
@@ -2811,7 +2816,7 @@ const UI = (() => {
       ${S.syncing && vm.loading ? `<div class="panel" data-sync-panel><div class="ph"><h2>Getting your courses ready</h2><span class="sub" data-sync-count></span></div>${Kit.progressBar('Course sync')}<p class="note">This first sync reads every course once. After that, Satchel opens instantly and refreshes in the background.</p></div>` : ''}
       ${assessmentStrip(vm)}
       ${weekCards(vm)}
-      <div class="grid"><div>${duePanel(vm)}</div><div style="display:flex;flex-direction:column;gap:24px">${newsPanel(vm)}${feedbackPanel(vm)}${filesPanel(vm)}</div></div>
+      <div class="grid"><div style="display:flex;flex-direction:column;gap:24px">${duePanel(vm)}${filesPanel(vm)}</div><div style="display:flex;flex-direction:column;gap:24px">${newsPanel(vm)}${feedbackPanel(vm)}</div></div>
     </div>`;
   }
 
@@ -2875,8 +2880,8 @@ const UI = (() => {
       const href = announcement ? `#/course/${course.id}/news/${encodeURIComponent(item.sourceNewsId)}` : Kit.safeHref(item.href);
       return `<a class="due hov" href="${esc(href === '#' ? '#/course/' + course.id + '/due' : href)}" ${!announcement && href !== '#' ? 'target="_blank" rel="noopener"' : ''}>
         <span class="w">${esc(item.when)}</span><span><span class="tt">${esc(item.title)}</span><span class="mt">
-        <span class="dot" style="background:${course.color}" aria-hidden="true"></span>${esc(course.code)}</span></span>
-        <span class="sub">${announcement ? 'From announcement' : 'Brightspace'}</span>${!announcement && href !== '#' ? Kit.blankNote : ''}</a>`;
+        <span class="dot" style="background:${course.color}" aria-hidden="true"></span>${esc(course.name)} · ${announcement ? 'From an announcement' : 'Brightspace'}</span></span>
+        <span class="sub">${announcement ? 'Read →' : 'Open ↗'}</span>${!announcement && href !== '#' ? Kit.blankNote : ''}</a>`;
     }).join('');
     const dates = vm.suggested ? `<p class="note">${vm.suggested} ${vm.suggested === 1 ? 'date' : 'dates'} found in announcements · <a href="#/calendar">Review on Calendar →</a></p>` : '';
     return `<section class="panel assessment-strip" aria-labelledby="assessments"><div class="ph"><h2 id="assessments">Next assessment</h2></div>
