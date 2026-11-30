@@ -25,9 +25,13 @@ Lightspace is a faster, cleaner front-end for **NYP Brightspace**. It's a Tamper
 - **Search (Ctrl K):** deadlines, announcements, quizzes, modules and files, across one course, a semester or everything. It searches saved data only.
 - **Fast:** data is saved in your browser, so it opens instantly and refreshes in the background (at most 4 requests at a time, no polling).
 
-| Course | Calendar | Grades | Search |
-|---|---|---|---|
-| ![Course](docs/screenshots/course.png) | ![Calendar](docs/screenshots/calendar.png) | ![Grades](docs/screenshots/grades.png) | ![Search](docs/screenshots/search.png) |
+| Course content | Announcements and attachments | Calendar |
+|---|---|---|
+| ![Course content](docs/screenshots/course.png) | ![Announcements and attachments](docs/screenshots/news.png) | ![Calendar](docs/screenshots/calendar.png) |
+
+| Grades and feedback | Search (Ctrl K) |
+|---|---|
+| ![Grades and feedback](docs/screenshots/grades.png) | ![Search](docs/screenshots/search.png) |
 
 Screenshots use made-up test data.
 
