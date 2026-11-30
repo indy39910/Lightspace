@@ -32,11 +32,20 @@ Satchel is a faster, cleaner front-end for **NYP Brightspace**. It's a Tampermon
 Screenshots use made-up test data.
 
 ## Install
-1. Install [Tampermonkey](https://www.tampermonkey.net/) in Chrome, Edge or Firefox. On recent Chrome/Edge, also turn on **Allow User Scripts** in Tampermonkey's extension details.
-2. Open **[satchel.user.js from the latest release](https://github.com/indy39910/satchel/releases/latest/download/satchel.user.js)**. Tampermonkey offers to install it.
-3. Sign in to Brightspace as usual, then open `https://nyplms.polite.edu.sg/d2l/home?satchel`, or click **Open Satchel** at the bottom left of any Brightspace page.
+1. Install [Tampermonkey](https://www.tampermonkey.net/) in Chrome, Edge or Firefox.
+2. **Chrome and Edge only:** open `chrome://extensions` (or `edge://extensions`), open Tampermonkey's **Details**, and turn on **Allow user scripts**. On older versions, turn on **Developer mode** instead. Without this, Satchel silently does nothing.
+3. Open **[satchel.user.js from the latest release](https://github.com/indy39910/satchel/releases/latest/download/satchel.user.js)**. Tampermonkey offers to install it.
+4. Sign in to Brightspace as usual, then open `https://nyplms.polite.edu.sg/d2l/home?satchel`, or click **Open Satchel** at the bottom left of any Brightspace page.
 
 The first visit reads each course in the current semester once (about 5 seconds). Tampermonkey checks this repo's releases for updates.
+
+### Troubleshooting
+- **Nothing happens (no "Open Satchel" button):** turn on **Allow user scripts** (step 2), then reload the page.
+- **The install link downloads a file:** in the Tampermonkey dashboard, use **Utilities → Import from URL** and paste the link from step 3.
+- **Blank page or endless loading:**
+  - Make sure you're signed in to Brightspace in that browser.
+  - On Edge, **Tracking prevention: Strict** can block saved data. Add an exception for `nyplms.polite.edu.sg`, or use Balanced.
+- **School-managed laptop:** check `edge://management` or `chrome://management`. Your school may block extensions or user scripts.
 
 ## Privacy
 - Requests only go to Brightspace (`nyplms.polite.edu.sg`), with your existing session. No other servers, no analytics, no external fonts or CDNs.
