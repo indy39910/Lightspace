@@ -16,6 +16,7 @@ npm test                 # unit tests for src/core.js (node:test)
 npm run smoke            # headless Chromium UI flow test (fixtures in test/fixtures.js)
 npm run build            # src/* -> dist/lightspace.user.js (bump `version` in build.js first)
 npm run harness          # writes test/harness.html: the real UI against fixture data, no network
+npm run brand            # regenerates src/brand.js from docs/brand/*.svg (after changing the logo)
 ```
 Before handing work back, run tests and the smoke test, then build. While iterating, run only what you touched.
 For visual checks, open `test/harness.html#/course/200120` in a browser, or screenshot it with headless Chrome.

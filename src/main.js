@@ -24,7 +24,7 @@
   const addLauncher = () => {
     if (document.getElementById('lightspace-launch') || !document.body) return;
     const a = document.createElement('a');
-    a.id = 'lightspace-launch'; a.href = '/d2l/home?lightspace'; a.textContent = 'Open Lightspace';
+    a.id = 'lightspace-launch'; a.href = '/d2l/home?lightspace'; a.innerHTML = Brand.mark('', 'width="16" height="16" style="display:inline-block;vertical-align:-3px;margin-right:6px"') + 'Open Lightspace';
     a.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:2147483646;padding:9px 14px;border-radius:20px;background:#0F766E;color:#fff;' +
       'font:600 13px system-ui,sans-serif;text-decoration:none;box-shadow:0 3px 12px rgba(0,0,0,.25)';
     document.body.appendChild(a);

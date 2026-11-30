@@ -1,4 +1,4 @@
-# Lightspace
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/lightspace-wordmark-dark.svg"><img src="docs/brand/lightspace-wordmark.svg" alt="Lightspace" height="56"></picture></h1>
 
 *A lighter Brightspace.*
 
