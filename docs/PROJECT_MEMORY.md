@@ -1,0 +1,59 @@
+# Project memory — Satchel
+
+A running log of decisions, findings and fixed bugs, so any agent can pick up where the last one stopped. Add dated entries at the bottom of each section. Don't record real grades, submissions or personal details.
+
+## Decisions
+- **2026-11-29 Approach:** a Tampermonkey userscript on the Brightspace origin, using the student's session. A separate app would need an OAuth app key that only school admins can register, or copied cookies, which are fragile and risky.
+- **2026-11-29 Scope:**
+  - Read-only.
+  - Quizzes, uploads and discussions link out to Brightspace.
+  - Desktop only; phones use the Pulse app.
+  - Project name: **Satchel**. The repo is `indy39910/satchel`.
+- **2026-11-29 Route:** `/d2l/home?satchel` takes over the page with `window.stop()`, then rebuilds it with DOM calls. Normal pages get an "Open Satchel" launcher, bottom-left.
+- **2026-11-30 Semesters:** grouped by the course name prefix `26S2-`, because the course-offering API returns 403. Courses without a prefix go to "Not in a semester". Users can override (`Prefs.semOverrides`).
+- **2026-11-30 Week numbers:**
+  - Learned from modules whose titles contain both "Week N" and dates (only some courses have these).
+  - NYP weeks run back to back, so week N starts at week1 + 7(N−1). Example: if week 1 starts Mon 19 Oct, week 7 starts Mon 30 Nov.
+  - The map then labels "Week N" modules in other courses.
+  - A course counts as week-based only if it has 3 or more distinct "Week N" modules.
+  - Module availability dates count only if the window is 14 days or less.
+- **2026-11-30 Deadlines:**
+  - Merged from `myItems/due`, calendar `myEvents` and dropbox folders.
+  - Deduplicated by entity id, then by course + title + day. Dropbox wins, because it carries submission status.
+  - Content-release events are dropped.
+  - A quiz's opens/closes events are paired into one window.
+  - "Past due date" only lists assignments whose status Brightspace reported as not submitted.
+- **2026-11-30 Read state:**
+  - Announcement read status (`Prefs.seenNews`) and the new-files baseline (`Prefs.seenFiles`) are kept on the device.
+  - On first run, announcements older than 7 days count as seen, and the file index becomes the baseline.
+- **2026-11-30 Course view:**
+  - PDFs preview in the browser's own viewer via an iframe of the file URL. The preview region only re-renders when the selection changes.
+  - ZIP downloads use STORE (no compression).
+  - "Save to folder" (File System Access API) appears only where supported.
+- **2026-11-30 Design:** see docs/DESIGN.md. Wireframes are kept privately (`private/design/`), not in the public repo. Grades show only released items, as Brightspace displays them, respecting category display flags.
+
+- **2026-11-30 v0.2.8 review (Sol/Astra build of T0–T6):** all screens match the v0.3 wireframes. The source was rebuilt from the uploaded bundle because the agents' src/tests weren't in this folder; agents should continue from this folder's `src/`.
+- **2026-11-30 v0.2.9 fixes:** the calendar opens on today's month (it used the month of this week's Thursday, so 30 Nov showed "December"). .ics all-day and multi-day items now use `VALUE=DATE` (they came out as timed 16:00Z events). The final grade shows whenever the final-grade call returns 200 (it required `ReleasedDate`). The Grades tab no longer repeats "Points 8 / 10" under a displayed "8 / 10". The search field's native × is hidden (Esc closes). The preferred-name field shows the Brightspace name as a placeholder.
+
+- **2026-11-30 v0.3.0 public release prep:** briefly renamed to "Better Brightspace", then reverted: Satchel is shorter; the GitHub repo is `indy39910/satchel`. Userscript header gets `@updateURL`/`@downloadURL` pointing at GitHub releases (`satchel.meta.js` / `.user.js`). Real-account data, wireframes and the design canvas moved to git-ignored `private/`; fixtures and tests use made-up IDs, codes (`AB1C5x`) and names. CI runs tests, smoke and build; tagging `vX.Y.Z` publishes a release.
+
+## Findings (from a real student account, anonymised)
+- **API versions:** LE 1.100, LP 1.64.
+- **Course codes** look like `26S2-AB1C55 - COURSE NAME`; the prefix gives the semester. Some courses (student life, resource pages) have no prefix.
+- **Module titles vary by course:** "Week N: … (dd Mon yyyy to dd Mon yyyy)", plain "Week N", "Week N - Topic", "Topic N …", or mixed. That's why week numbers are learned only from titles with dates, and a course counts as week-based only with 3+ distinct "Week N" modules.
+- **Dates are sparse in Brightspace:** most tests and practicals are announced in announcements, not as quiz or assignment dates. Real announcement phrasings are kept privately and covered (anonymised) by the unit tests.
+- **Timings:** a full semester sync takes about 5 s. The content tree is the slowest call (0.1–1 s).
+
+- **2026-11-30 T7 attachment URL verified:** `GET /d2l/api/le/1.100/{ou}/news/{newsId}/attachments/{fileId}` returns 200 with the real MIME type and `Content-Disposition: attachment` (PDF and JPEG checked). Preview must use fetch → blob → object URL.
+
+## Bugs fixed (don't reintroduce)
+- **2026-11-30 Blank page:** `document.open()` after `window.stop()` is ignored, so the page had no body. Fixed by building DOM nodes (main.js).
+- **2026-11-30 Wrong greeting time:** the greeting used the computer's local clock. It now uses Singapore time.
+- **2026-11-30 Stray character codes:** `&#160;` and other codes appeared in announcement text. Now decoded (`Core.decodeEntities`).
+- **2026-11-30 Repeated titles:** announcement previews repeated the title. Fixed with `Core.dropLeadingTitle`.
+- **2026-11-30 Wrong "No Week 7 module" cards:** shown for courses that aren't week-based. Fixed with `Core.isWeekBased`.
+- **2026-11-30 Blocked test page:** a fixture containing `</script>` escaped the harness script and its `alert()` blocked headless Chrome. Fixtures are now escaped with `<`.
+
+## Open questions
+- Whether `EventType` codes are the same across all event kinds (seen so far: 2 / 3 / 6).
+- `mysubmissions` returns 403 on some folders, probably ones not yet open. Treat that as status unknown.

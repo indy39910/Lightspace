@@ -1,0 +1,8 @@
+node_modules/
+private/
+test/harness.html
+test/takeover.html
+test/*.png
+shots/
+.DS_Store
+Thumbs.db

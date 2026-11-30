@@ -1,0 +1,56 @@
+# Design — Satchel
+
+**Wireframes:** kept locally in **`private/design/`** (git-ignored, because they show real course data). See `private/design/README.md` there. Public screenshots, made from test fixtures, are in `docs/screenshots/`.
+- `private/design/screens/v0.3/` and `private/design/wireframes/v3/` are the v0.3 designs (now built).
+- `private/design/wireframes/v1-*` is the original exploration. Where it conflicts with the built app, the built app (v0.2, `private/design/screens/v0.2-built/`) wins.
+
+## Principles
+1. **Fast first.** Show the saved copy instantly and refresh in the background. Never block the screen on a network call that has already succeeded once.
+2. **Honest.** Show only what Brightspace says. Label anything Satchel works out for itself, such as "Found in announcements" or "Week 7" detected from titles, and link to where it came from.
+3. **One place for "what's next".** Home answers: what's this week, what's due, what's new.
+4. **Out to Brightspace for actions.** Anything that submits or changes data opens Brightspace, marked `↗`.
+
+## Tokens (`:root` in `src/ui.js`)
+| Token | Value | Use |
+|---|---|---|
+| `--bg` | #F6F5F1 | page background |
+| `--side` | #FBFAF7 | sidebar, course header |
+| `--card` | #FFFFFF | cards and panels |
+| `--line` / `--line2` | #E2E0D8 / #EEECE6 | card borders / row dividers |
+| `--ctl` | #8E8A80 | control borders (3:1 on white) |
+| `--ink` / `--mute` | #16181D / #5B616E | text / secondary text (≥ 5.2:1 on every background) |
+| `--acc` / `--acc-ink` / `--acc-soft` | #0F766E / #0B5F58 / #E7F1EF | primary, links, selected rows |
+| `--warn` / `--warn-soft` | #92400E / #FDEFD9 | due soon, "This week" |
+| `--bad` | #9F1239 | past due, destructive |
+| `--ok` / `--ok-soft` | #166534 / #DDF3E4 | submitted, done |
+
+- **Course colours:** an 8-colour palette (`Core.courseColor`). T6 changes assignment to per-semester index order so colours don't repeat within a semester.
+- **Type:** Inter, then the system UI font, at 14/1.45. Headings use Space Grotesk if installed, otherwise Inter. Never load web fonts.
+- **Radii:** 12 for cards and panels, 9–10 for buttons and inputs, 7–8 for rows, 999 for pills.
+
+## Components (all in `src/ui.js` CSS)
+- **Buttons:** `.btn` (outline), `.btn.pri` (teal), `.btn.ghost` (link-like), `.btn.sm`, `.btn.done` (green, toggled).
+- **Pills:** `.pill` (grey), `.pill.warn` (amber), `.pill.ok` (teal), for counts and states. `.chip.ok` / `.chip.warn` for Submitted / Not submitted.
+- **Lists:**
+  - `.crs`: sidebar course row with colour dot, name, code and badge.
+  - `.tr`: tree row with chevron, extension badge, title and pill.
+  - `.file`: file row.
+  - `.ann`: announcement row with unread dot.
+  - `.due` (Home) and `.due-row` (course Due).
+- **Extension badges:** `Kit.extBadge(ext)` gives coloured file-type labels (PDF red, spreadsheets green, docs blue, slides orange, web indigo).
+- **Panels:** `.panel` with `.ph` (header row), `.lbl` (small caps label), `.empty` and `.note` for empty and footnote copy.
+- **Filter chips:** `.chip-b` / `.chip-b.on` (black when on).
+
+## Layout
+- **Shell:** a sticky 272px sidebar plus `main`. Home is a single 1160px column. The course view is full height, with the header and tabs on top, a 380px tree on the left and the preview filling the rest.
+- **Course URLs:** `#/course/{ou}/{content|news|due|grades}/{m:id|f:id|newsId}`. Every view has a link, so Back works and items can be bookmarked.
+
+## Copy
+- Short and specific, in sentence case: "Not submitted", "Opens in Brightspace ↗", "Nothing due in the next 14 days."
+- Explain limits once, in a footnote: "Quizzes your lecturer hasn't given dates in Brightspace can't appear here."
+- Times are Singapore time, 24-hour ("23:59"). Dates read "Wed 16 Dec", or "30 Nov – 4 Dec" for ranges.
+
+## Accessibility
+- Real buttons and links. Tree rows use `role="treeitem"` and `aria-level`, with arrow keys handled in `CourseView.onKey`.
+- Visible focus (`:focus-visible` teal ring). Targets are at least 40px in dense lists and 44px elsewhere.
+- Unread dots have `role="img"` and an `aria-label`. Status never relies on colour alone: pills carry words.

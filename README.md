@@ -1,2 +1,72 @@
-# BetterBrightspace
-Brightspace API wrapper focused on speed and usability
+# Satchel
+
+*A better Brightspace.*
+
+[![CI](https://github.com/indy39910/satchel/actions/workflows/ci.yml/badge.svg)](https://github.com/indy39910/satchel/actions/workflows/ci.yml)
+
+Satchel is a faster, cleaner front-end for **NYP Brightspace**. It's a Tampermonkey userscript that draws its own interface from Brightspace's API, using your normal login.
+
+> **Unofficial.** Not affiliated with, or endorsed by, Nanyang Polytechnic or D2L. Brightspace is a trademark of D2L Corporation.
+> **Read-only.** Satchel only reads your data (HTTP GET). It never submits, posts or changes anything. Quizzes, uploads and discussions open in Brightspace.
+
+![Home](docs/screenshots/home.png)
+
+## Features
+- **Home:** this week's module in each course, everything due in the next 14 days, announcements across courses, and files added since you last looked.
+- **Semesters:** courses grouped by semester code, with a switcher. You can move, pin or hide courses.
+- **Course view:**
+  - A content tree with keyboard navigation and inline preview (PDF, images, video, text, CSV).
+  - Download a module or a whole course as a ZIP, or save it to a folder.
+  - Announcements, deadlines, and released grades with feedback.
+- **Calendar:**
+  - Month and agenda views of deadlines and quiz windows, plus Singapore public holidays.
+  - Test dates detected in announcements. You choose which to add, and they're always labelled as found in an announcement.
+  - Export to `.ics`.
+- **Search (Ctrl K):** deadlines, announcements, quizzes, modules and files, across one course, a semester or everything. It searches saved data only.
+- **Fast:** data is saved in your browser, so it opens instantly and refreshes in the background (at most 4 requests at a time, no polling).
+
+| Course | Calendar | Grades | Search |
+|---|---|---|---|
+| ![Course](docs/screenshots/course.png) | ![Calendar](docs/screenshots/calendar.png) | ![Grades](docs/screenshots/grades.png) | ![Search](docs/screenshots/search.png) |
+
+Screenshots use made-up test data.
+
+## Install
+1. Install [Tampermonkey](https://www.tampermonkey.net/) in Chrome, Edge or Firefox. On recent Chrome/Edge, also turn on **Allow User Scripts** in Tampermonkey's extension details.
+2. Open **[satchel.user.js from the latest release](https://github.com/indy39910/satchel/releases/latest/download/satchel.user.js)**. Tampermonkey offers to install it.
+3. Sign in to Brightspace as usual, then open `https://nyplms.polite.edu.sg/d2l/home?satchel`, or click **Open Satchel** at the bottom left of any Brightspace page.
+
+The first visit reads each course in the current semester once (about 5 seconds). Tampermonkey checks this repo's releases for updates.
+
+## Privacy
+- Requests only go to Brightspace (`nyplms.polite.edu.sg`), with your existing session. No other servers, no analytics, no external fonts or CDNs.
+- Course data is saved in your browser's IndexedDB so the app opens quickly. **Settings → Data on this device** clears it.
+- Grades show exactly as Brightspace displays them to you, including its rules on hiding points and weights.
+
+## Limits
+- Desktop only. On phones, use the D2L Pulse app.
+- Quiz attempts can't be read through the student API, so a quiz never shows as "done".
+- Tests your lecturer only mentions in announcements don't appear as deadlines until you add them from the Calendar's **Found in announcements** list.
+- Read status, "Mark done" and course organisation are saved in this browser only.
+- Built for NYP's Brightspace. Other schools would need a different `@match` and may structure courses differently.
+
+## Develop
+```bash
+npm install          # dev only: jsdom for the UI smoke test
+npm test             # unit tests for src/core.js
+npm run smoke        # headless UI flow test against fixtures
+npm run build        # src/* -> dist/satchel.user.js (+ .meta.js)
+npm run harness      # test/harness.html: the real UI on fixture data, no network
+```
+Source is plain JavaScript with no runtime dependencies. `build.js` joins `src/` into one userscript. Read [`CLAUDE.md`](CLAUDE.md) for the architecture and the hard rules (read-only, escaping, Singapore time, accessibility). Design notes are in [`docs/DESIGN.md`](docs/DESIGN.md) and API findings in [`docs/API.md`](docs/API.md).
+
+**Releasing:** bump `version` in `build.js` and `package.json`, then push a tag `vX.Y.Z`. The release workflow tests, builds and attaches the userscript.
+
+## Also in this repo
+[`tools/d2l-bulk-download.user.js`](tools/bulk-download.README.md): a standalone userscript that bulk-downloads a course's files with a file-tree picker.
+
+## Security
+See [SECURITY.md](SECURITY.md) to report a problem.
+
+## License
+[MIT](LICENSE)

@@ -1,0 +1,295 @@
+/* Satchel data layer: D2L API client, IndexedDB cache (stale-while-revalidate) and sync. Needs Core. */
+const Data = (() => {
+  const V = { le: '1.67', lp: '1.43' };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const emit = (type, detail) => { try { window.dispatchEvent(new CustomEvent('satchel:' + type, { detail })); } catch { /* not in a browser */ } };
+
+  class ApiError extends Error {
+    constructor(status, path, why) { super(`${status} ${why || ''} ${path}`.trim()); this.status = status; this.path = path; this.why = why; }
+  }
+
+  // At most N requests in flight, so a full sync never floods Brightspace.
+  const limiter = (n) => {
+    let active = 0; const q = [];
+    const next = () => {
+      if (active >= n || !q.length) return;
+      active++; const { fn, res, rej } = q.shift();
+      fn().then(res, rej).finally(() => { active--; next(); });
+    };
+    return (fn) => new Promise((res, rej) => { q.push({ fn, res, rej }); next(); });
+  };
+  const run = limiter(4);
+  let signedOut = false;
+
+  /** GET JSON from Brightspace with the user's session. Retries network errors, 429 and 5xx once. */
+  function get(path, { retries = 1 } = {}) {
+    return run(async () => {
+      for (let i = 0; ; i++) {
+        let r;
+        try { r = await fetch(path, { credentials: 'include', headers: { Accept: 'application/json' } }); }
+        catch (e) { if (i < retries) { await sleep(500 * (i + 1)); continue; } throw new ApiError(0, path, 'network'); }
+        if (r.status === 401 || (r.redirected && /login|saml|microsoftonline/i.test(r.url))) {
+          if (!signedOut) { signedOut = true; emit('signedout'); }
+          throw new ApiError(401, path, 'signed-out');
+        }
+        if ((r.status === 429 || r.status >= 500) && i < retries) { await sleep(800 * (i + 1)); continue; }
+        if (!r.ok) throw new ApiError(r.status, path);
+        if (!(r.headers.get('content-type') || '').includes('json')) throw new ApiError(r.status, path, 'not-json');
+        return r.json();
+      }
+    });
+  }
+
+  const le = (p) => `/d2l/api/le/${V.le}${p}`;
+  const lp = (p) => `/d2l/api/lp/${V.lp}${p}`;
+  const toPath = (u) => { try { const x = new URL(u, location.origin); return x.pathname + x.search; } catch { return u; } };
+
+  /** Follow D2L "ObjectListPage" paging ({Objects, Next}) */
+  async function paged(path, max = 20) {
+    const out = []; let url = path;
+    for (let i = 0; url && i < max; i++) {
+      const j = await get(url);
+      if (Array.isArray(j)) return out.concat(j);
+      out.push(...(j.Objects || []));
+      url = j.Next ? toPath(j.Next) : null;
+    }
+    return out;
+  }
+
+  let inited = null;
+  function init() {
+    if (!inited) inited = (async () => {
+      try {
+        for (const x of await get('/d2l/api/versions/')) {
+          if (x.ProductCode === 'le') V.le = x.LatestVersion;
+          if (x.ProductCode === 'lp') V.lp = x.LatestVersion;
+        }
+      } catch (e) { if (e.status === 401) throw e; /* keep defaults */ }
+    })();
+    return inited;
+  }
+
+  // ---------- cache ----------
+  const Cache = (() => {
+    const mem = new Map();
+    let memoryOnly = false, dbp = null, clearing = Promise.resolve(), generation = 0;
+    const db = () => {
+      if (memoryOnly || typeof indexedDB === 'undefined') return Promise.resolve(null);
+      if (!dbp) dbp = new Promise((res) => {
+        try {
+          const rq = indexedDB.open('satchel', 1);
+          rq.onupgradeneeded = () => rq.result.createObjectStore('kv');
+          rq.onsuccess = () => res(rq.result); rq.onerror = () => res(null);
+        } catch { res(null); }
+      });
+      return dbp;
+    };
+    async function getRec(k) {
+      const started = generation;
+      await clearing;
+      if (started !== generation) return getRec(k);
+      if (mem.has(k)) return mem.get(k);
+      const d = await db(); if (!d) return null;
+      const record = await new Promise((res) => {
+        try {
+          const rq = d.transaction('kv').objectStore('kv').get(k);
+          rq.onsuccess = () => res(rq.result || null);
+          rq.onerror = () => res(null);
+        } catch { res(null); }
+      });
+      if (started !== generation) return getRec(k);
+      if (mem.has(k)) return mem.get(k);
+      if (record) mem.set(k, record);
+      return record;
+    }
+    async function setRec(k, v, current = () => true) {
+      const d = await db();
+      await clearing;
+      if (!current()) return null;
+      const rec = { v, at: Date.now() }; mem.set(k, rec);
+      if (!d) return rec;
+      await new Promise((res) => {
+        try { const tx = d.transaction('kv', 'readwrite'); tx.objectStore('kv').put(rec, k); tx.oncomplete = res; tx.onerror = res; } catch { res(); }
+      });
+      return rec;
+    }
+    function remove(matches) {
+      generation++;
+      const task = clearing.then(async () => {
+        for (const key of mem.keys()) if (matches(key)) mem.delete(key);
+        const d = await db();
+        if (!d) return;
+        await new Promise((resolve, reject) => {
+          const tx = d.transaction('kv', 'readwrite'), store = tx.objectStore('kv');
+          tx.oncomplete = resolve;
+          tx.onabort = () => reject(tx.error || new Error('Could not clear saved data'));
+          const req = store.openKeyCursor();
+          req.onsuccess = () => {
+            const cursor = req.result;
+            if (!cursor) return;
+            if (matches(cursor.primaryKey)) store.delete(cursor.primaryKey);
+            cursor.continue();
+          };
+        });
+      });
+      clearing = task.catch(() => {});
+      return task;
+    }
+    return { getRec, setRec, remove, setMemoryOnly: (b) => { memoryOnly = !!b; } };
+  })();
+
+  const MIN = 60e3;
+  const policies = ['visit', 'stale', 'manual'];
+  let policy = 'stale';
+  const checked = new Set();
+  const inFlight = new Map();
+  const beginVisit = () => checked.clear();
+  function setPolicy(value) {
+    const next = policies.includes(value) ? value : 'stale';
+    if (next !== policy) { policy = next; beginVisit(); }
+  }
+  async function clearMatching(matches) {
+    for (const key of inFlight.keys()) if (matches(key)) inFlight.delete(key);
+    for (const key of checked) if (matches(key)) checked.delete(key);
+    await Cache.remove(matches);
+  }
+  const clearSyncData = () => clearMatching((key) => key === 'courses' || key === 'me' || /^(toc|news|deadlines|updates|quizzes|grades):/.test(key));
+  const resetPreferences = () => clearMatching((key) => key.startsWith('pref:'));
+
+  /** Manual requests await completion. Automatic requests render the saved data first. */
+  async function swr(key, maxAgeMs, fetcher, { force = false, grade = false } = {}) {
+    const c = await Cache.getRec(key);
+    const cached = (stale = false) => c ? { value: c.v, at: c.at, stale } : { value: null, at: null, stale };
+    const fresh = c && (grade || policy === 'stale') && Date.now() - c.at < maxAgeMs;
+    if (fresh && (grade || !force)) return cached();
+    if (!force && (policy === 'manual' || (checked.has(key) && !inFlight.has(key)))) return cached();
+    let job = inFlight.get(key);
+    if (!job) {
+      job = {};
+      const current = () => inFlight.get(key) === job;
+      const refresh = async () => {
+        await init();
+        if (!current()) return null;
+        const v = await fetcher();
+        const rec = await Cache.setRec(key, v, current);
+        if (rec && current()) emit('update', { key });
+        return rec;
+      };
+      checked.add(key);
+      inFlight.set(key, job);
+      job.pending = refresh().finally(() => { if (current()) inFlight.delete(key); });
+    }
+    if (c && !force) { job.pending.catch((e) => emit('error', { key, error: e })); return cached(true); }
+    const rec = await job.pending;
+    return rec ? { value: rec.v, at: rec.at, stale: false } : { value: null, at: null, stale: false };
+  }
+
+  // ---------- user's own settings (saved on this device) ----------
+  const Prefs = {
+    async get(name, dflt) { const r = await Cache.getRec('pref:' + name); return r ? r.v : dflt; },
+    async set(name, v) { await Cache.setRec('pref:' + name, v); emit('update', { key: 'pref:' + name }); },
+  };
+
+  const grades = (ou, o) => swr(`grades:${ou}`, 30 * MIN, async () => {
+    const path = le(`/${ou}/grades`);
+    try {
+      const [values, categories, setup, final] = await Promise.all([
+        paged(path + '/values/myGradeValues/'), paged(path + '/categories/'), paged(path + '/'),
+        get(path + '/final/values/myGradeValue').catch((e) => { if (e.status === 404) return null; throw e; }),
+      ]);
+      return Core.releasedGrades(values, categories, setup, final);
+    } catch (e) {
+      if (e.status === 401) throw e;
+      return { available: false };
+    }
+  }, { ...o, grade: true });
+
+  // ---------- resources ----------
+  async function enrollments() {
+    const items = []; let bm = '';
+    for (let i = 0; i < 30; i++) {
+      const j = await get(lp(`/enrollments/myenrollments/?orgUnitTypeId=3${bm ? `&bookmark=${encodeURIComponent(bm)}` : ''}`));
+      items.push(...(j.Items || []));
+      if (!j.PagingInfo || !j.PagingInfo.HasMoreItems) break;
+      bm = j.PagingInfo.Bookmark;
+    }
+    return items;
+  }
+  const me = (o) => swr('me', 15 * MIN, async () => { const w = await get(lp('/users/whoami')); return { first: Core.titleCase((w.FirstName || '').trim()) }; }, o);
+  const courses = (o) => swr('courses', 15 * MIN, async () => Core.normalizeCourses(await enrollments()), o);
+
+  const toc = (ou, o) => swr(`toc:${ou}`, 15 * MIN, async () => Core.normalizeToc(await get(le(`/${ou}/content/toc`)), ou), o);
+
+  const news = (ou, o) => swr(`news:${ou}`, 15 * MIN, async () => (await get(le(`/${ou}/news/`)))
+    .filter((n) => !n.IsHidden && n.IsPublished !== false)
+    .map((n) => ({ id: n.Id, ou, title: n.Title, at: n.StartDate || n.CreatedDate, pinned: !!n.IsPinned,
+      text: Core.dropLeadingTitle(Core.stripHtml(n.Body && (n.Body.Html || n.Body.Text)), n.Title), html: (n.Body && n.Body.Html) || '',
+      files: (n.Attachments || []).map((x) => ({ id: x.FileId, name: x.FileName, size: x.Size })), attachments: (n.Attachments || []).length,
+      href: `/d2l/le/news/${ou}/${n.Id}/view` })), o);
+
+  const updates = (ou, o) => swr(`updates:${ou}`, 15 * MIN, async () => {
+    const u = await get(le(`/${ou}/updates/myUpdates`));
+    return { discussions: u.UnreadDiscussions || 0, feedback: u.UnreadAssignmentFeedback || 0 };
+  }, o);
+  const quizzes = (ou, o) => swr(`quizzes:${ou}`, 15 * MIN, async () =>
+    (await paged(le(`/${ou}/quizzes/`))).filter((quiz) => !quiz.IsHidden && (quiz.QuizId ?? quiz.Id) != null)
+      .map((quiz) => {
+        const id = quiz.QuizId ?? quiz.Id;
+        return { id, title: quiz.Name || quiz.Title || '', text: Core.stripHtml(quiz.Description?.Text || quiz.Description?.Html || ''),
+          href: Core.deepLink('quiz', ou, id) };
+      }), o);
+
+  /** Window for a semester's deadlines: from its earliest course start to ~8 months later. */
+  const semWindow = (sem) => {
+    const starts = sem.courses.map((c) => c.start).filter(Boolean).sort();
+    const from = starts[0] ? new Date(starts[0]) : new Date(Date.now() - 120 * 864e5);
+    const to = new Date((starts.length ? Date.parse(starts.at(-1)) : from.getTime()) + 240 * 864e5);
+    return { from, to, fromKey: Core.dayKey(from), toKey: Core.dayKey(to) };
+  };
+
+  async function folderItems(ou, fromKey) {
+    let folders;
+    try { folders = await get(le(`/${ou}/dropbox/folders/`)); } catch { return []; }
+    return Promise.all(folders.filter((f) => !f.IsHidden).map(async (f) => {
+      let subs = null;
+      if (f.DueDate && Core.dayKey(f.DueDate) >= fromKey) {
+        try { subs = await get(le(`/${ou}/dropbox/folders/${f.Id}/submissions/mysubmissions/`)); } catch { subs = null; }
+      }
+      return Core.normalizeFolder(f, ou, subs);
+    }));
+  }
+
+  const deadlineKey = (sem) => `deadlines:${sem.key}:${sem.courses.map((course) => course.id).sort((a, b) => a - b).join(',')}`;
+  const deadlines = (sem, o) => swr(deadlineKey(sem), 15 * MIN, async () => {
+    const ids = sem.courses.map((c) => c.id);
+    if (!ids.length) return [];
+    const csv = ids.join(','), w = semWindow(sem);
+    const [due, cal, folders] = await Promise.all([
+      paged(le(`/content/myItems/due/?orgUnitIdsCSV=${csv}`)).catch(() => []),
+      paged(le(`/calendar/events/myEvents/?orgUnitIdsCSV=${csv}&startDateTime=${w.from.toISOString()}&endDateTime=${w.to.toISOString()}`)).catch(() => []),
+      Promise.all(ids.map((ou) => folderItems(ou, w.fromKey))),
+    ]);
+    return Core.pairWindows(Core.mergeDeadlines([due.filter((d) => ids.includes(Number(d.OrgUnitId))).map(Core.normalizeMyItem),
+      cal.filter((d) => ids.includes(Number(d.OrgUnitId))).map(Core.normalizeEvent), folders.flat()],
+      { fromKey: w.fromKey, toKey: w.toKey }));
+  }, o);
+
+  /** Refresh everything for one semester. onProgress({done, total, ou, error}) */
+  async function syncSemester(sem, { force = false, onProgress } = {}) {
+    const total = sem.courses.length + 1; let done = 0;
+    const tick = (ou, error) => { done++; if (onProgress) onProgress({ done, total, ou, error }); };
+    await Promise.all([
+      ...sem.courses.map(async (c) => {
+        try { await Promise.all([toc(c.id, { force }), news(c.id, { force }),
+          quizzes(c.id, { force }).catch(() => null), updates(c.id, { force }).catch(() => null)]); tick(c.id); }
+        catch (e) { tick(c.id, e); }
+      }),
+      deadlines(sem, { force }).then(() => tick('deadlines'), (e) => tick('deadlines', e)),
+    ]);
+  }
+
+  return { V, ApiError, get, paged, Cache, Prefs, swr, me, courses, toc, news, updates, grades, quizzes, deadlineKey, deadlines, semWindow, syncSemester,
+    beginVisit, setPolicy, clearSyncData, resetPreferences, get policy() { return policy; },
+    isSignedOut: () => signedOut };
+})();
+
