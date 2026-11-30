@@ -39,6 +39,13 @@ A running log of decisions, findings and fixed bugs, so any agent can pick up wh
 
 - **2026-11-30 v0.3.0 review (two graders, visuals + accessibility):** visuals 6.5, accessibility 6.5, robustness 4.5. Main causes: whole-region `innerHTML` re-renders lose focus, and pages don't share one frame. Findings are in `docs/HANDOFF.md` T12.
 
+- **2026-11-30 T7** Announcement attachments use blob previews with per-file errors and ZIP downloads; the existing live GET finding remains the source for the response headers.
+- **2026-11-30 T8** Extracted single announcement dates keep Singapore time, suppress matching Brightspace deadlines, and export timed or all-day calendar events.
+- **2026-11-30 T9** The Home assessment strip uses Brightspace deadlines and manually added Calendar dates, with timing calculated in Singapore time.
+- **2026-11-30 T10** Home uses feedback from existing submission and update requests, sanitises the body, and tracks reads locally.
+- **2026-11-30 T11** The Home visit summary uses cached grades and a baseline saved on dismissal or after leaving Home following a five-second visit.
+- **2026-11-30 T12** The smoke suite uses Playwright and Chromium at 1440 and 1100 px to check focus, controls and target sizes with fictional fixtures.
+
 ## Findings (from a real student account, anonymised)
 - **API versions:** LE 1.100, LP 1.64.
 - **Course codes** look like `26S2-AB1C55 - COURSE NAME`; the prefix gives the semester. Some courses (student life, resource pages) have no prefix.

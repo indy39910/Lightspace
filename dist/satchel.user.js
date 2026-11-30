@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Satchel — fast Brightspace
 // @namespace    https://github.com/indy39910
-// @version      0.3.0
+// @version      0.3.1
 // @description  A faster, cleaner front-end for NYP Brightspace, built on its own API. Unofficial and read-only. Open it at /d2l/home?satchel
 // @author       indy39910
 // @license      MIT
@@ -225,28 +225,121 @@ const Core = (() => {
   const weekNumber = (week1, today) => (week1 ? Math.floor(daysBetween(week1, today) / 7) + 1 : null);
   const weekRange = (week1, n) => ({ start: addDays(week1, 7 * (n - 1)), end: addDays(week1, 7 * (n - 1) + 4) });
 
-  function findDatesInAnnouncements(news, week1) {
-    const assessment = /\b(?:tests?|quiz(?:zes)?|ICAS?|practicals?|assess(?:ment|ed|ing)?s?|submissions?)\b/i;
+  const assessment = /\b(?:tests?|quiz(?:zes)?|icas?|practicals?|assess(?:ment|ed|ing)?s?|submissions?|due|deadlines?|submit|reports?|assignments?|labs?|presentations?)\b/i;
+  const singleDates = /\b(\d{1,2})(?:st|nd|rd|th)?\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b\.?(?:\s+((?:19|20|21)\d{2})\b(?!\s*(?:am|pm)\b))?/gi;
+  const localInstant = (day, time = '00:00') => day + 'T' + time + ':00+08:00';
+  const stripUrls = (text) => String(text || '').replace(/(?:https?:\/\/|www\.)\S+/gi, (url) => /[.!?]$/.test(url) ? url.slice(-1) : ' ');
+  const asDay = (year, month, day) => {
+    const key = [year, pad(month + 1), pad(day)].join('-');
+    return Number.isFinite(Date.parse(key)) && addDays(key, 0) === key ? key : null;
+  };
+  function timesIn(text, dates) {
+    const masked = [...dates].reverse().reduce((result, date) => result.slice(0, date.index) +
+      ' '.repeat(date[0].length) + result.slice(date.index + date[0].length), text);
+    const pattern = /\b(\d{1,2})[:.](\d{2})\s*(am|pm)\b|\b(\d{1,2}):(\d{2})\b|\b([01]\d|2[0-3])([0-5]\d)\b/gi;
+    return [...masked.matchAll(pattern)].flatMap((m) => {
+      const hour = Number(m[1] ?? m[4] ?? m[6]), minute = Number(m[2] ?? m[5] ?? m[7]);
+      if (hour > 23 || minute > 59 || (m[3] && (hour < 1 || hour > 12))) return [];
+      const h = m[3] ? hour % 12 + (m[3].toLowerCase() === 'pm' ? 12 : 0) : hour;
+      return [{ index: m.index, time: pad(h) + ':' + pad(minute) }];
+    });
+  }
+  function announcementWeek(phrase, week1) {
+    if (!week1) return [];
+    const candidates = [...phrase.matchAll(/\bweeks?[\s-]*(\d{1,2})(?:\s*(?:to|[-–—])\s*(?:weeks?\s*)?(\d{1,2}))?\b/gi)]
+      .map((m) => ({ first: Number(m[1]), last: Number(m[2] || m[1]),
+        score: (m[2] ? 2 : 0) + (/\bfor\s*$/i.test(phrase.slice(0, m.index)) ? 1 : 0) }));
+    const w = candidates.filter((c) => c.first > 0 && c.last >= c.first).sort((a, b) => b.score - a.score)[0];
+    return w ? [{ start: weekRange(week1, w.first).start, end: weekRange(week1, w.last).end }] : [];
+  }
+  function findDatesInAnnouncements(news, week1, deadlines = []) {
     return news.flatMap((n) => {
-      const phrases = [n.title || '', ...(n.text || '').split(/(?<=[.!?])\s+/)];
-      const qualified = phrases.filter((phrase) => assessment.test(phrase));
-      let range = qualified.map(parseWeek).find((date) => date.start);
-      if (!range && week1) {
-        const candidates = qualified.flatMap((phrase) =>
-          [...phrase.matchAll(/\bweeks?[\s-]*(\d{1,2})(?:\s*(?:to|[-–—])\s*(?:weeks?\s*)?(\d{1,2}))?\b/gi)]
-            .map((match) => ({
-              first: Number(match[1]), last: Number(match[2] || match[1]),
-              score: (match[2] ? 2 : 0) + (/\bfor\s*$/i.test(phrase.slice(0, match.index)) ? 1 : 0),
-            })));
-        const w = candidates.filter((c) => c.first > 0 && c.last >= c.first).sort((a, b) => b.score - a.score)[0];
-        if (w) range = { start: weekRange(week1, w.first).start, end: weekRange(week1, w.last).end };
+      const published = Number.isFinite(Date.parse(n.at)) ? dayKey(n.at) : null;
+      const phrases = [stripUrls(n.title), ...stripUrls(n.text).split(/(?<=[.!?])\s+/)].filter((phrase) => assessment.test(phrase));
+      const ranges = phrases.flatMap((phrase) => {
+        const range = parseWeek(phrase);
+        if (range.start) return published && range.end < published ? [] : [{ start: range.start, end: range.end }];
+        const matches = [...phrase.matchAll(singleDates)];
+        if (!matches.length) return announcementWeek(phrase, week1).filter((item) => !published || item.end >= published);
+        const times = timesIn(phrase, matches);
+        return matches.flatMap((m) => {
+          const month = MONTHS[m[2].slice(0, 3).toLowerCase()], date = Number(m[1]);
+          const year = published && Number(published.slice(0, 4));
+          const years = m[3] ? [Number(m[3])] : year ? [year - 1, year, year + 1] : [];
+          const dates = years.map((y) => asDay(y, month, date)).filter(Boolean);
+          if (published) dates.sort((a, b) => Math.abs(daysBetween(published, a)) - Math.abs(daysBetween(published, b)));
+          const start = dates[0];
+          if (!start || (published && start < published)) return [];
+          const middle = m.index + m[0].length / 2;
+          const closest = times.reduce((best, t) => !best || Math.abs(t.index - middle) < Math.abs(best.index - middle) ? t : best, null);
+          return [{ start, end: start, ...(closest && { time: closest.time }) }];
+        });
+      });
+      const distinct = new Map();
+      for (const range of ranges) {
+        const duplicate = deadlines.some((d) => Number(d.ou) === Number(n.ou) && intersectsDays(d, range.start, range.start) &&
+          similarTitles(d.title, n.title));
+        if (duplicate) continue;
+        const previous = distinct.get(range.start);
+        if (!previous || range.end > previous.end || (range.end === previous.end && range.time && !previous.time)) {
+          distinct.set(range.start, { ou: n.ou, title: n.title, ...range, sourceNewsId: n.id });
+        }
       }
-      if (!range) return [];
-      return [{ ou: n.ou, title: n.title, start: range.start, end: range.end, sourceNewsId: n.id }];
+      return [...distinct.values()].slice(0, 3);
     });
   }
 
   const calendarId = (item) => [item.ou, item.title, item.start || item.opensAt || item.at, item.end || item.at, item.sourceNewsId ?? item.role].join('|');
+  const doneKey = (item) => [item.ou, item.title, item.day].join('|');
+  function sinceLastVisit(baseline, snapshot) {
+    if (!baseline) return null;
+    const last = typeof baseline.at === 'number' ? baseline.at : Date.parse(baseline.at);
+    if (!Number.isFinite(last)) return null;
+    const oldDeadlines = new Set(baseline.deadlineIds || []);
+    const gradeCourses = Object.entries(snapshot.grades || {}).flatMap(([ou, rows]) => {
+      const old = baseline.gradeIds?.[ou];
+      const count = rows.filter((row) => {
+        if (old?.includes(String(row.id))) return false;
+        const released = Date.parse(row.released);
+        return Number.isFinite(released) ? released > last : !!old;
+      }).length;
+      return count ? [{ ou, count }] : [];
+    });
+    return {
+      announcements: (snapshot.news || []).filter((n) => Date.parse(n.at) > last).length,
+      files: snapshot.newFileCount ?? snapshot.newFiles?.length ?? 0,
+      deadlines: new Set((snapshot.deadlines || []).map(calendarId).filter((id) => !oldDeadlines.has(id))).size,
+      grades: gradeCourses.reduce((total, c) => total + c.count, 0),
+      gradeCourses,
+      feedback: snapshot.feedbackCount || 0,
+    };
+  }
+  function nextAssessments(items, today, { limit = 3, now = Date.now(), done = new Set(), hidden = new Set() } = {}) {
+    return items.flatMap((item) => {
+      const announcement = item.sourceNewsId != null;
+      if ((!announcement && !['quiz', 'assignment', 'item'].includes(item.kind)) ||
+        item.submitted || item.done || done.has(doneKey(item)) || hidden.has(Number(item.ou))) return [];
+      const end = item.end || item.day || (item.at && dayKey(item.at));
+      const start = item.start || (item.opensAt ? dayKey(item.opensAt) : end);
+      if (!end || end < today) return [];
+      const timed = item.time ? localInstant(start, item.time) : item.opensAt || item.at;
+      const startAt = Date.parse(timed || localInstant(start));
+      const ongoing = start < end && start <= today && end >= today && startAt <= now &&
+        (announcement || !item.at || Date.parse(item.at) >= now);
+      const hours = (startAt - now) / 36e5;
+      let when;
+      if (ongoing) when = 'Now · ends ' + fmtDay(end);
+      else if (start === today) {
+        if (item.opensAt) when = 'Today · ' + timeSGT(item.opensAt) + '–' + timeSGT(item.at);
+        else if (timed && !item.allDay) {
+          const verb = item.role === 'opens' ? 'opens ' : item.role === 'closes' ? 'closes ' : 'due ';
+          when = 'Today · ' + verb + timeSGT(timed);
+        } else when = 'Today';
+      } else if (start < today) when = 'Today · ends ' + timeSGT(item.at);
+      else when = (hours > 0 && hours < 24 && timed ? 'in ' + Math.ceil(hours) + ' h' : relDays(today, start)) + ' · ' + fmtDay(start);
+      return [{ item, when, sortAt: ongoing ? now : startAt }];
+    }).sort((a, b) => a.sortAt - b.sortAt).slice(0, limit).map(({ item, when }) => ({ ...item, when }));
+  }
   function calendarICS(items, now = new Date()) {
     const iso = (date) => new Date(date).toISOString().replace(/[-:]|\.\d{3}/g, '');
     const field = (text) => String(text ?? '').replace(/\\/g, '\\\\').replace(/\r\n|\r|\n/g, '\\n').replace(/[,;]/g, '\\$&');
@@ -264,7 +357,8 @@ const Core = (() => {
       const day = item.day || (item.allDay && dayKey(item.at));
       const uid = [...calendarId(item)].map((ch) => ch.codePointAt(0).toString(36)).join('-');
       const firstDay = item.start || (item.allDay ? day : null);
-      const times = firstDay
+      const times = firstDay && item.time && item.start === item.end
+        ? ['DTSTART:' + iso(localInstant(firstDay, item.time))] : firstDay
         ? ['DTSTART;VALUE=DATE:' + firstDay.replace(/-/g, ''), 'DTEND;VALUE=DATE:' + addDays(item.end || firstDay, 1).replace(/-/g, '')]
         : ['DTSTART:' + iso(item.opensAt || item.at), ...(item.opensAt && Date.parse(item.at) > Date.parse(item.opensAt) ? ['DTEND:' + iso(item.at)] : [])];
       return ['BEGIN:VEVENT', 'UID:' + uid + '@satchel', 'DTSTAMP:' + iso(now), ...times,
@@ -322,10 +416,16 @@ const Core = (() => {
     const fb = sub && sub.Feedback ? sub.Feedback : null;
     return { source: 'dropbox', ou, title: f.Name, kind: 'assignment', role: 'due', at: f.DueDate || null, entityId: f.Id,
       submitted, statusKnown: Array.isArray(mySubs), hasFeedback: !!(fb && (fb.Score != null || (fb.Feedback && (fb.Feedback.Text || fb.Feedback.Html)))),
+      score: fb?.Score ?? null, feedbackHtml: fb?.Feedback?.Html || '', feedbackText: fb?.Feedback?.Text || '',
       href: deepLink('assignment', ou, f.Id) };
   };
 
   const normTitle = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  function similarTitles(a, b) {
+    const left = new Set(normTitle(a).split(' ').filter(Boolean));
+    const right = new Set(normTitle(b).split(' ').filter(Boolean));
+    return !!(left.size && right.size && [...left].filter((word) => right.has(word)).length >= Math.min(left.size, right.size) / 2);
+  }
 
   /**
    * Merge deadline sources. Keeps items whose date falls in [fromKey, toKey] (SGT day keys), drops undated ones
@@ -430,7 +530,7 @@ const Core = (() => {
 
   return { TZ, dayKey, timeSGT, daysBetween, addDays, weekStart, intersectsDays, releasedGrades, fmtDay, relDays, titleCase, parseSemester, parseCourseName, courseColor,
     normalizeCourses, groupBySemester, currentSemester, parseWeek, extOf, normalizeToc, flatten, diffFiles, fileIndex, thisWeek,
-    semesterWeek1, weekNumber, weekRange, recentFiles, pairWindows, findDatesInAnnouncements, calendarId, calendarICS,
+    semesterWeek1, weekNumber, weekRange, recentFiles, pairWindows, findDatesInAnnouncements, calendarId, calendarICS, doneKey, nextAssessments, sinceLastVisit,
     entityKind, deepLink, normalizeEvent, normalizeMyItem, normalizeFolder, mergeDeadlines, groupDeadlines, esc, stripHtml, decodeEntities, dropLeadingTitle, isWeekBased,
     rankSearch, highlightSearch, searchExcerpt };
 })();
@@ -664,8 +764,19 @@ const Data = (() => {
     .filter((n) => !n.IsHidden && n.IsPublished !== false)
     .map((n) => ({ id: n.Id, ou, title: n.Title, at: n.StartDate || n.CreatedDate, pinned: !!n.IsPinned,
       text: Core.dropLeadingTitle(Core.stripHtml(n.Body && (n.Body.Html || n.Body.Text)), n.Title), html: (n.Body && n.Body.Html) || '',
-      files: (n.Attachments || []).map((x) => ({ id: x.FileId, name: x.FileName, size: x.Size })), attachments: (n.Attachments || []).length,
+      files: (n.Attachments || []).map((x) => ({ id: x.FileId, name: x.FileName, size: x.Size ?? x.FileSize })), attachments: (n.Attachments || []).length,
       href: `/d2l/le/news/${ou}/${n.Id}/view` })), o);
+
+  async function attachment(ou, newsId, fileId, signal) {
+    await init();
+    const path = Kit.attachmentUrl(ou, newsId, fileId);
+    if (!path) throw new ApiError(0, '', 'Invalid attachment address');
+    return run(async () => {
+      const response = await fetch(path, { credentials: 'include', signal, redirect: 'error' });
+      if (!response.ok) throw new ApiError(response.status, path);
+      return response.blob();
+    });
+  }
 
   const updates = (ou, o) => swr(`updates:${ou}`, 15 * MIN, async () => {
     const u = await get(le(`/${ou}/updates/myUpdates`));
@@ -728,11 +839,10 @@ const Data = (() => {
     ]);
   }
 
-  return { V, ApiError, get, paged, Cache, Prefs, swr, me, courses, toc, news, updates, grades, quizzes, deadlineKey, deadlines, semWindow, syncSemester,
+  return { V, ApiError, get, paged, Cache, Prefs, swr, me, courses, toc, news, attachment, updates, grades, quizzes, deadlineKey, deadlines, semWindow, syncSemester,
     beginVisit, setPolicy, clearSyncData, resetPreferences, get policy() { return policy; },
     isSignedOut: () => signedOut };
 })();
-
 
 // ---- src/kit.js ----
 /* Satchel UI toolkit: shared helpers for the views. Needs Core. */
@@ -753,10 +863,15 @@ const Kit = (() => {
   /** Encode each path segment of a /content/... URL (names contain spaces, '#', '&') */
   const encPath = (u) => u.split('/').map((s) => { try { return encodeURIComponent(decodeURIComponent(s)); } catch { return encodeURIComponent(s); } }).join('/');
   const fileUrl = (f) => encPath(f.url);
+  const attachmentUrl = (ou, newsId, fileId) => /^\d+\.\d+$/.test(Data.V.le) && [ou, newsId, fileId].every((id) => /^\d+$/.test(String(id)))
+    ? `/d2l/api/le/${Data.V.le}/${ou}/news/${newsId}/attachments/${fileId}` : null;
   const moduleHref = (ou, id) => `/d2l/le/content/${ou}/Home?itemIdentifier=D2L.LE.Content.ContentObject.ModuleCO-${id}`;
   const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
   const range = (a, b) => { const A = Core.fmtDay(a).split(' '), B = Core.fmtDay(b).split(' '); return A[2] === B[2] ? `${A[1]} – ${B[1]} ${B[2]}` : `${A[1]} ${A[2]} – ${B[1]} ${B[2]}`; };
   const cleanTitle = (t) => (t || '').replace(/\s*\([^)]*\d{4}[^)]*\)\s*$/, '').trim(); // drop "(19 October 2026 to 23 October 2026)"
+  const pageHead = (eyebrow, title, actions = '', titleActions = '') => `<header class="page-head"><div><div class="sub">${esc(eyebrow)}</div><div class="row-gap"><h1 class="h">${esc(title)}</h1>${titleActions}</div></div>${actions}</header>`;
+  const blankNote = '<span class="sr-only"> (opens in Brightspace)</span>';
+  const outGlyph = '<span aria-hidden="true">↗</span>';
 
   const EXT = { pdf: ['PDF', '#9F1239', '#FCE7EC'], xlsx: ['XLSX', '#166534', '#DDF3E4'], xlsm: ['XLSM', '#166534', '#DDF3E4'], xls: ['XLS', '#166534', '#DDF3E4'],
     csv: ['CSV', '#166534', '#DDF3E4'], docx: ['DOCX', '#1E40AF', '#E3EAFB'], doc: ['DOC', '#1E40AF', '#E3EAFB'], pptx: ['PPTX', '#9A3412', '#FDE8DC'], ppt: ['PPT', '#9A3412', '#FDE8DC'],
@@ -768,13 +883,25 @@ const Kit = (() => {
     : /^(mp4|webm|mp3|m4a)$/.test(ext) ? 'media' : /^(csv|txt|c|h|py|js|json|md|log|m)$/.test(ext) ? 'text' : 'none';
   const FAMILY = { pdf: 'pdf', xlsx: 'sheet', xlsm: 'sheet', xls: 'sheet', csv: 'sheet', docx: 'doc', doc: 'doc', pptx: 'slides', ppt: 'slides' };
   const family = (ext) => FAMILY[ext] || 'other';
+  function textPreviewInto(box, text, ext) {
+    if (ext !== 'csv') {
+      const pre = document.createElement('pre');
+      pre.textContent = text;
+      box.replaceChildren(pre);
+      return;
+    }
+    const lines = text.split(/\r?\n/).filter(Boolean);
+    const rows = lines.slice(0, 200).map((line) => line.split(','));
+    box.innerHTML = `<table class="csv">${rows.map((row, i) =>
+      `<tr>${row.map((c) => i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</table>${lines.length > 200 ? '<p class="note">First 200 rows.</p>' : ''}`;
+  }
 
   // ---------- safe HTML for announcement bodies ----------
   const KEEP = new Set(['P', 'BR', 'UL', 'OL', 'LI', 'B', 'STRONG', 'I', 'EM', 'U', 'A', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH',
     'BLOCKQUOTE', 'HR', 'IMG', 'SUP', 'SUB', 'PRE', 'CODE', 'DIV', 'SPAN']);
   const DROP = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'FORM', 'INPUT', 'BUTTON', 'SELECT', 'TEXTAREA', 'LINK', 'META', 'TITLE', 'SVG', 'MATH', 'VIDEO', 'AUDIO']);
   /** Copy only allowed tags and attributes from untrusted HTML into `out` (a DOM element). */
-  function sanitizeInto(out, html) {
+  function sanitizeInto(out, html, { images = true } = {}) {
     const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
     const copy = (from, to) => {
       for (const ch of from.childNodes) {
@@ -783,7 +910,7 @@ const Kit = (() => {
         if (!KEEP.has(ch.tagName)) { copy(ch, to); continue; }
         const n = document.createElement(ch.tagName === 'DIV' || ch.tagName === 'SPAN' ? ch.tagName : ch.tagName);
         if (ch.tagName === 'A') { const h = safeOutHref(ch.getAttribute('href')); if (h) { n.href = h; n.target = '_blank'; n.rel = 'noopener noreferrer'; } }
-        if (ch.tagName === 'IMG') { const s = safeOutHref(ch.getAttribute('src')); if (!s || !/^https:/.test(s)) continue; n.src = s; n.alt = ch.getAttribute('alt') || ''; n.loading = 'lazy'; }
+        if (ch.tagName === 'IMG') { const s = images && safeOutHref(ch.getAttribute('src')); if (!s || !/^https:/.test(s)) continue; n.src = s; n.alt = ch.getAttribute('alt') || ''; n.loading = 'lazy'; }
         if (ch.tagName === 'TD' || ch.tagName === 'TH') for (const a of ['colspan', 'rowspan']) if (/^\d{1,2}$/.test(ch.getAttribute(a) || '')) n.setAttribute(a, ch.getAttribute(a));
         copy(ch, n); to.appendChild(n);
       }
@@ -838,17 +965,179 @@ const Kit = (() => {
     return new Uint8Array(await r.arrayBuffer());
   }
 
-  return { esc, safeHref, safeOutHref, encPath, fileUrl, moduleHref, ago, range, cleanTitle, extBadge, previewKind, family, sanitizeInto,
+  const progressBar = (label) => `<div class="bar" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>`;
+  function updateProgress(bar, done, total) {
+    const percentage = total ? Math.min(100, Math.round(100 * done / total)) : 0;
+    bar.setAttribute('aria-valuenow', percentage);
+    bar.firstElementChild.style.width = percentage + '%';
+  }
+
+  return { esc, safeHref, safeOutHref, encPath, fileUrl, attachmentUrl, moduleHref, ago, range, cleanTitle, pageHead, blankNote, outGlyph, extBadge, previewKind, family, sanitizeInto, textPreviewInto, progressBar, updateProgress,
     makeZip, crc32, safeName, filePath, saveBlob, canPickFolder, writeIn, existsIn, fetchFile };
 })();
 
+// ---- src/attachments.js ----
+const AnnouncementAttachments = (() => {
+  const { esc } = Core;
+  let active;
+
+  const extension = (name) => /\.([a-z0-9]{1,8})$/i.exec(name || '')?.[1].toLowerCase() || '';
+  function displaySize(size) {
+    if (size == null || !Number.isFinite(Number(size)) || size < 0) return '';
+    if (size < 1024) return size + ' B';
+    const unit = size < 1024 ** 2 ? 'KB' : size < 1024 ** 3 ? 'MB' : 'GB';
+    const value = size / 1024 ** ({ KB: 1, MB: 2, GB: 3 }[unit]);
+    return new Intl.NumberFormat('en-SG', { maximumFractionDigits: 1 }).format(value) + ' ' + unit;
+  }
+
+  function closePreview(view) {
+    view.preview?.controller.abort();
+    if (view.preview?.url) URL.revokeObjectURL(view.preview.url);
+    view.preview = null;
+  }
+
+  function leave() {
+    if (!active) return;
+    closePreview(active);
+    active = null;
+  }
+
+  const fetchFile = (view, file, signal) => Data.attachment(view.ou, view.newsId, file.id, signal);
+
+  function paint(view) {
+    if (!view || view !== active || !view.root.isConnected) return;
+    const focused = document.activeElement?.dataset;
+    const { preview } = view;
+    view.root.innerHTML = `<div class="ph"><h3 id="attachment-heading">Attachments</h3>
+      ${view.files.length > 1 ? `<button type="button" class="btn" data-a="c-attachment-zip" ${view.zipping ? 'aria-disabled="true"' : ''}>Download all (ZIP)</button>` : ''}</div>
+      ${view.zipStatus ? `<p class="sub" role="status">${esc(view.zipStatus)}</p>` : ''}
+      <div>${view.files.map((file) => {
+        const id = esc(file.id), name = esc(file.name), size = displaySize(file.size);
+        return `<div class="attachment-entry"><div class="attachment-row">
+          <button class="file hov" type="button" data-a="c-attachment-preview" data-id="${id}" aria-pressed="${preview?.file.id === file.id}">
+            <span aria-hidden="true">${Kit.extBadge(extension(file.name))}</span><span><span class="n">${name}</span>${size ? `<small>${esc(size)}</small>` : ''}</span></button>
+          <button type="button" class="btn" data-a="c-attachment-download" data-id="${id}" aria-label="Download ${name}" ${view.downloading.has(file.id) ? 'aria-disabled="true"' : ''}>Download</button></div>
+          ${view.errors.has(file.id) ? `<p class="note attachment-error" role="alert">Couldn't load this file. <a class="link" href="${esc(Kit.safeHref(view.href))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></p>` : ''}
+        </div>`;
+      }).join('')}</div>
+      ${preview ? `<div class="attachment-preview" role="region" aria-label="Attachment preview">
+        <strong>${esc(preview.file.name)}</strong><div data-attachment-body></div></div>` : ''}`;
+
+    if (focused?.a?.startsWith('c-attachment-')) {
+      const control = [...view.root.querySelectorAll('[data-a]')].find((button) =>
+        button.dataset.a === focused.a && button.dataset.id === focused.id);
+      control?.focus();
+    }
+    if (!preview) return;
+    const box = view.root.querySelector('[data-attachment-body]');
+    const { kind, url, text, file } = preview;
+    if (kind === 'loading') box.innerHTML = '<p class="sub" role="status">Loading preview…</p>';
+    if (kind === 'none') box.innerHTML = '<p class="sub">Preview unavailable for this file type. Use Download to open it.</p>';
+    if (kind === 'pdf') box.innerHTML = `<iframe class="pv-frame" src="${esc(url)}" title="${esc(file.name)}"></iframe>`;
+    if (kind === 'image') box.innerHTML = `<img src="${esc(url)}" alt="${esc(file.name)}">`;
+    if (kind === 'media') box.innerHTML = `<video src="${esc(url)}" controls aria-label="${esc(file.name)}"></video>`;
+    if (kind === 'page') Kit.sanitizeInto(box, text, { images: false });
+    if (kind === 'text') Kit.textPreviewInto(box, text, extension(file.name));
+  }
+
+  async function select(view, file) {
+    const toggle = view.preview?.file.id === file.id;
+    closePreview(view);
+    if (toggle) { paint(view); return; }
+    view.errors.delete(file.id);
+    const preview = { file, controller: new AbortController(), kind: 'loading' };
+    view.preview = preview;
+    paint(view);
+    try {
+      const blob = await fetchFile(view, file, preview.controller.signal);
+      const type = blob.type.split(';')[0], kind = Kit.previewKind(extension(file.name));
+      if (kind === 'text' || kind === 'page') {
+        preview.text = await blob.slice(0, 200000).text();
+        preview.kind = kind;
+      } else {
+        const allowed = (kind === 'pdf' && type === 'application/pdf') ||
+          (kind === 'image' && type.startsWith('image/')) ||
+          (kind === 'media' && /^(audio|video)\//.test(type));
+        preview.kind = allowed ? kind : 'none';
+        if (allowed && view.preview === preview) preview.url = URL.createObjectURL(blob);
+      }
+    } catch {
+      if (view.preview === preview) {
+        view.preview = null;
+        view.errors.add(file.id);
+      }
+    }
+    if (!preview.controller.signal.aborted) paint(view);
+  }
+
+  async function download(view, file) {
+    if (view.downloading.has(file.id)) return;
+    view.downloading.add(file.id);
+    view.errors.delete(file.id);
+    paint(view);
+    try { Kit.saveBlob(await fetchFile(view, file), Kit.safeName(file.name)); }
+    catch { view.errors.add(file.id); }
+    finally { view.downloading.delete(file.id); paint(view); }
+  }
+
+  async function downloadZip(view) {
+    if (view.zipping) return;
+    view.zipping = true;
+    view.zipStatus = 'Preparing ZIP…';
+    paint(view);
+    const results = await Promise.allSettled(view.files.map(async (file) =>
+      new Uint8Array(await (await fetchFile(view, file)).arrayBuffer())));
+    const entries = [], names = new Set();
+    results.forEach((result, i) => {
+      const file = view.files[i];
+      if (result.status === 'rejected') { view.errors.add(file.id); return; }
+      view.errors.delete(file.id);
+      const base = Kit.safeName(file.name);
+      let name = base;
+      for (let n = 2; names.has(name.toLowerCase()); n++) name = n + ' - ' + base;
+      names.add(name.toLowerCase());
+      entries.push({ name, data: result.value });
+    });
+    const failed = view.files.length - entries.length;
+    try {
+      if (entries.length) Kit.saveBlob(Kit.makeZip(entries), Kit.safeName(view.title) + '.zip');
+      view.zipStatus = failed ? `${entries.length ? 'ZIP downloaded. ' : ''}${failed} ${failed === 1 ? 'file' : 'files'} could not be loaded.` : 'ZIP downloaded.';
+    } catch { view.zipStatus = "Couldn't create the ZIP. Try downloading the files individually."; }
+    view.zipping = false;
+    paint(view);
+  }
+
+  function show(root, ou, news) {
+    if (!root || !news?.files?.length) { leave(); return; }
+    if (active?.ou !== ou || active?.newsId !== news.id) leave();
+    if (!active) active = { ou, newsId: news.id, errors: new Set(), downloading: new Set(), preview: null, zipping: false };
+    Object.assign(active, { root, title: news.title, href: news.href,
+      files: news.files.map((file) => ({ ...file, id: String(file.id), name: file.name || 'Attachment' })) });
+    if (active.preview && !active.files.some((file) => file.id === active.preview.file.id)) closePreview(active);
+    paint(active);
+  }
+
+  function onClick(button) {
+    const action = button.dataset.a;
+    if (!action.startsWith('c-attachment-')) return false;
+    const view = active;
+    if (!view || !view.root.contains(button)) return true;
+    if (action === 'c-attachment-zip') downloadZip(view);
+    const file = view.files.find((item) => item.id === button.dataset.id);
+    if (file && action === 'c-attachment-preview') select(view, file);
+    if (file && action === 'c-attachment-download') download(view, file);
+    return true;
+  }
+
+  return { show, leave, onClick };
+})();
 
 // ---- src/course.js ----
 /* Satchel course view: Content (tree + preview), Announcements, Due. Needs Core, Data, Kit. */
 const CourseView = (() => {
   const { esc } = Core;
   const st = { key: null, expanded: {}, sel: null, filter: '', chip: 'all', newsSel: null, dueFilter: 'all', dl: null, previewMarkup: null, focusIdx: 0 };
-  let el = null, ctx = null, data = null, rendering = 0, gradeVisit = null;
+  let el = null, ctx = null, data = null, rendering = 0, gradeVisit = null, choosingFolder = false;
   const feedbackOpen = new Set();
 
   // ---------- data for one course ----------
@@ -910,43 +1199,56 @@ const CourseView = (() => {
       tabs.push(['grades', 'Grades', count ? count + ' new' : '']);
     }
     return `<header class="ch">
-      <div class="ch-top"><div><div class="sub"><a href="#/">Home</a> › ${esc(d.sem ? d.sem.label : '')} › ${esc(c.code)}</div>
+      <div class="ch-top"><div><nav class="breadcrumb sub" aria-label="Breadcrumb"><ol><li><a class="link" href="#/">Home</a></li>${d.sem ? `<li>${esc(d.sem.label)}</li>` : ''}<li aria-current="page">${esc(c.code)}</li></ol></nav>
         <h1 class="h ch-title"><span class="dot" style="background:${c.color};width:12px;height:12px" aria-hidden="true"></span>${esc(c.name)}</h1></div>
-        <div class="row-gap"><span class="sub">${d.at ? `Synced ${Kit.ago(d.at)}` : ''}</span>
-          <a class="btn" href="#/course/${c.id}/content/m:root">Download files…</a>
-          <a class="btn ghost" href="${esc(Kit.safeHref(`/d2l/home/${c.id}`))}" target="_blank" rel="noopener">Open in Brightspace ↗</a></div></div>
+        <div class="row-gap">${d.at && Date.now() - d.at > 15 * 60 * 1000 ? `<span class="sub">Synced ${Kit.ago(d.at)}` : ''}
+          <details class="course-download"><summary class="btn" id="course-download">Download… <span aria-hidden="true">▾</span></summary><div class="menu">
+          <button data-a="c-zip-root">Download as ZIP</button>${Kit.canPickFolder() ? '<button data-a="c-folder-root">Save to folder…</button>' : ''}</div></details>
+          <a class="btn ghost" href="${esc(Kit.safeHref(`/d2l/home/${c.id}`))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>
       <nav class="tabs" aria-label="Course sections">${tabs.map(([k, l, n]) => `<a href="#/course/${c.id}/${k}" aria-current="${tab === k ? 'page' : 'false'}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="pill ${k === 'due' ? 'warn' : k === 'grades' ? 'ok' : ''}">${n}</span>` : ''}</a>`).join('')}</nav>
     </header>`;
   }
 
   // ---------- content tab ----------
   function treeHTML(d) {
-    if (!d.tree) return `<p class="empty">Couldn't read this course's content.</p>`;
-    const rows = visibleRows(d);
-    if (!rows.length) return `<p class="empty">Nothing matches.</p>`;
-    st.rows = rows;
+    const rows = st.rows = d.tree ? visibleRows(d) : [];
+    st.focusIdx = Math.max(0, Math.min(st.focusIdx, rows.length - 1));
+    const siblings = new Map();
+    const totals = new Map();
+    const parents = [];
+    for (const row of rows) {
+      const parent = parents[row.depth - 1] || null;
+      parents[row.depth] = row;
+      totals.set(parent, (totals.get(parent) || 0) + 1);
+      siblings.set(row, { parent, position: totals.get(parent) });
+    }
     return rows.map((r, i) => {
       const n = r.n, pad = 8 + r.depth * 18, sel = st.sel === selectionFor(n);
+      const { parent, position } = siblings.get(r);
+      const positionAttrs = `aria-level="${r.depth + 1}" aria-setsize="${totals.get(parent)}" aria-posinset="${position}"`;
       if (n.kind === 'module') {
         const pill = r.current ? '<span class="pill warn">This week</span>' : r.next ? '<span class="pill">Next</span>' : '';
-        return `<button class="tr${sel ? ' sel' : ''}" role="treeitem" aria-level="${r.depth + 1}" aria-expanded="${r.open}" aria-selected="${sel}" data-a="c-mod" data-id="${n.id}" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad}px">
+        return `<button class="tr${sel ? ' sel' : ''}" role="treeitem" ${positionAttrs} aria-expanded="${r.open}" aria-selected="${sel}" data-a="c-mod" data-id="${n.id}" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad}px">
           <span class="chev" aria-hidden="true">${r.open ? '▾' : '▸'}</span><span class="tt"><b>${esc(Kit.cleanTitle(n.title))}</b>${n.start && n.end ? `<small>${esc(Kit.range(n.start, n.end))}</small>` : ''}</span>${pill}</button>`;
       }
-      if (n.kind === 'link') return `<a class="tr" role="treeitem" aria-level="${r.depth + 1}" href="${esc(Kit.safeHref(n.href))}" target="_blank" rel="noopener" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad + 18}px">
-          <span class="ext" style="color:#5B616E;background:#EEECE6">↗</span><span class="tt">${esc(n.title)}</span><span class="pill">Brightspace</span></a>`;
-      return `<button class="tr${sel ? ' sel' : ''}" role="treeitem" aria-level="${r.depth + 1}" aria-selected="${sel}" data-a="c-file" data-id="${n.id}" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad + 18}px">
+      if (n.kind === 'link') return `<a class="tr" role="treeitem" ${positionAttrs} href="${esc(Kit.safeHref(n.href))}" target="_blank" rel="noopener" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad + 18}px">
+          <span class="ext" style="color:#5B616E;background:#EEECE6">${Kit.outGlyph}</span><span class="tt">${esc(n.title)}</span><span class="pill">Brightspace</span>${Kit.blankNote}</a>`;
+      return `<button class="tr${sel ? ' sel' : ''}" role="treeitem" ${positionAttrs} aria-selected="${sel}" data-a="c-file" data-id="${n.id}" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad + 18}px">
         ${Kit.extBadge(n.ext)}<span class="tt">${esc(n.title)}</span>${r.isNew ? '<span class="pill ok">New</span>' : ''}</button>`;
     }).join('');
   }
+
+  const treeMessage = (d) => !d.tree ? "Couldn't read this course's content." : st.rows.length ? '' : 'Nothing matches.';
 
   function contentShell(d) {
     const chips = [['all', 'All'], ['pdf', 'PDFs'], ['sheet', 'Spreadsheets'], ['slides', 'Slides'], ['new', `New${d.newIds.size ? ` (${d.newIds.size})` : ''}`]];
     return `<div class="cv">
       <section class="tree-pane" aria-label="Course content">
         <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="c-filter" type="text" placeholder="Filter this course  ( / )" aria-label="Filter this course" value="${esc(st.filter)}"></label>
+          <input id="c-filter" type="text" placeholder="Filter this course (/)" aria-label="Filter this course" value="${esc(st.filter)}"></label>
         <div class="chips" role="group" aria-label="Show">${chips.map(([k, l]) => `<button class="chip-b${st.chip === k ? ' on' : ''}" aria-pressed="${st.chip === k}" data-a="c-chip" data-k="${k}">${esc(l)}</button>`).join('')}</div>
         <div id="c-tree" class="tree" role="tree" aria-label="Modules">${treeHTML(d)}</div>
+        <p class="empty" id="c-tree-status" ${treeMessage(d) ? '' : 'hidden'}>${esc(treeMessage(d))}</p>
         <p class="note">↑ ↓ move · ← → fold · Enter open · / filter</p>
       </section>
       <section id="c-preview" class="preview-pane" aria-label="Preview"></section></div>`;
@@ -975,29 +1277,28 @@ const CourseView = (() => {
       const topicHref = !isModule && /^\d+$/.test(id) ? Kit.safeHref(`/d2l/le/content/${d.course.id}/viewContent/${id}/View`) : '#';
       const message = !d.tree ? 'Course content is unavailable.' : isModule
         ? 'This module isn’t in the saved course content.' : 'This file isn’t in the saved course content.';
-      return `<div class="pv-head"><div><p>${message}</p><p class="sub" role="status" data-content-refresh-status></p></div>
+      return `<div class="empty pv-missing"><h2>Content unavailable</h2><p>${message}</p><p class="sub" role="status" data-content-refresh-status></p>
         <div class="row-gap"><button class="btn" data-a="c-refresh-content">Refresh course content</button>
-        ${topicHref !== '#' ? `<a class="btn" href="${esc(topicHref)}" target="_blank" rel="noopener">Open in Brightspace</a>` : ''}</div></div>`;
+        <a class="btn" href="${esc(topicHref === '#' ? `/d2l/home/${d.course.id}` : topicHref)}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>`;
     }
     if (isModule) {
       const mod = item;
       const files = Core.flatten(mod.children, 'file'), links = Core.flatten(mod.children, 'link');
-      const dl = st.dl && st.dl.key === st.sel ? st.dl : null;
-      return `<div class="pv-head"><div><div class="sub">${esc(mod.root ? d.course.code : mod.path.map(Kit.cleanTitle).join(' › ') || d.course.code)}</div>
+      return `<div class="pv-head"><div>${mod.path.length ? `<div class="sub">${esc(mod.path.map(Kit.cleanTitle).join(' › '))}</div>` : ''}
           <h2 class="h pv-title">${esc(mod.root ? mod.title : Kit.cleanTitle(mod.title))}</h2>
           <div class="sub">${mod.start && mod.end ? esc(Kit.range(mod.start, mod.end)) + ' · ' : ''}${files.length} file${files.length === 1 ? '' : 's'}${links.length ? ` · ${links.length} link${links.length === 1 ? '' : 's'} to Brightspace` : ''}</div></div>
-        <div class="row-gap">${files.length ? `<button class="btn pri" data-a="c-zip" ${dl ? 'disabled' : ''}>Download as ZIP</button>${Kit.canPickFolder() ? `<button class="btn" data-a="c-folder" ${dl ? 'disabled' : ''}>Save to folder…</button>` : ''}` : ''}</div></div>
-        ${dl ? `<div class="dlbar"><div class="bar"><i style="width:${Math.round(100 * dl.done / Math.max(1, dl.total))}%"></i></div><span class="sub">${esc(dl.msg)}</span></div>` : ''}
+        <div class="row-gap">${files.length ? `<button class="btn pri" data-a="c-zip">Download as ZIP</button>${Kit.canPickFolder() ? `<button class="btn" data-a="c-folder">Save to folder…</button>` : ''}` : ''}</div></div>
+        <div class="dlbar" hidden>${Kit.progressBar('File download')}<span class="sub"></span></div>
         <div class="mod-list">${files.map((f) => `<button class="file hov" data-a="c-file" data-id="${f.id}">${Kit.extBadge(f.ext)}<span style="min-width:0;flex:1"><span class="n">${esc(f.title)}</span>${f.path.length > mod.path.length + 1 ? `<small>${esc(Kit.cleanTitle(f.path[f.path.length - 1]))}</small>` : ''}</span>${d.newIds.has(f.id) ? '<span class="pill ok">New</span>' : ''}</button>`).join('')}
-        ${links.map((l) => `<a class="file hov" href="${esc(Kit.safeHref(l.href))}" target="_blank" rel="noopener"><span class="ext" style="color:#5B616E;background:#EEECE6">↗</span><span style="min-width:0;flex:1"><span class="n">${esc(l.title)}</span><small>Opens in Brightspace</small></span></a>`).join('')}
+        ${links.map((l) => `<a class="file hov" href="${esc(Kit.safeHref(l.href))}" target="_blank" rel="noopener"><span class="ext" style="color:#5B616E;background:#EEECE6">${Kit.outGlyph}</span><span style="min-width:0;flex:1"><span class="n">${esc(l.title)}</span><small>Opens in Brightspace</small></span></a>`).join('')}
         ${!files.length && !links.length ? '<p class="empty">This module is empty.</p>' : ''}</div>`;
     }
     const f = item;
-    if (f.kind === 'link') return `<p class="empty">This item opens in Brightspace. <a href="${esc(Kit.safeHref(f.href))}" target="_blank" rel="noopener">Open ↗</a></p>`;
+    if (f.kind === 'link') return `<p class="empty"><a class="link" href="${esc(Kit.safeHref(f.href))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></p>`;
     const url = Kit.fileUrl(f), kind = Kit.previewKind(f.ext);
     const head = `<div class="pv-head"><div style="min-width:0"><div class="sub">${esc(f.path.map(Kit.cleanTitle).join(' › '))}</div><h2 class="h pv-title">${esc(f.title)}</h2>
         <div class="sub">${f.modified ? `Updated ${esc(Core.fmtDay(Core.dayKey(f.modified)))}` : ''}</div></div>
-      <div class="row-gap"><a class="btn pri" href="${esc(url)}" download>Download</a><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open in new tab</a></div></div>`;
+      <div class="row-gap"><a class="btn pri" href="${esc(url)}" download>Download</a><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open in new tab${Kit.blankNote}</a></div></div>`;
     if (kind === 'pdf' || kind === 'page') return head + `<iframe class="pv-frame" src="${esc(url)}" title="${esc(f.title)}"></iframe>`;
     if (kind === 'image') return head + `<div class="pv-box"><img src="${esc(url)}" alt="${esc(f.title)}" style="max-width:100%;max-height:100%"></div>`;
     if (kind === 'media') return head + `<div class="pv-box"><video src="${esc(url)}" controls style="max-width:100%;max-height:100%"></video></div>`;
@@ -1009,10 +1310,7 @@ const CourseView = (() => {
     const box = el.querySelector('#c-text'); if (!box) return;
     try {
       const r = await fetch(Kit.fileUrl(f), { credentials: 'include' }); const txt = (await r.text()).slice(0, 200000);
-      if (f.ext === 'csv') {
-        const rows = txt.split(/\r?\n/).filter(Boolean).slice(0, 200).map((l) => l.split(','));
-        box.innerHTML = `<table class="csv">${rows.map((r, i) => `<tr>${r.map((c) => i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</table>${txt.split(/\r?\n/).length > 201 ? '<p class="note">First 200 rows.</p>' : ''}`;
-      } else { const pre = document.createElement('pre'); pre.textContent = txt; box.textContent = ''; box.appendChild(pre); }
+      Kit.textPreviewInto(box, txt, f.ext);
     } catch (e) { box.textContent = `Couldn't load the file (${e.message}).`; }
   }
 
@@ -1021,10 +1319,24 @@ const CourseView = (() => {
     const selected = d.bySelection.get(st.sel);
     const markup = previewHTML(d, selected);
     if (!force && markup === st.previewMarkup) return; // keep an unchanged PDF iframe alive
-    st.previewMarkup = markup; box.innerHTML = markup;
+    st.previewMarkup = markup; ctx.preserveFocus(box, () => { box.innerHTML = markup; });
+    paintDownload();
     if (selected?.kind === 'file' && Kit.previewKind(selected.ext) === 'text') fillText(selected);
   }
-  function paintTree(d) { const t = el.querySelector('#c-tree'); if (t) t.innerHTML = treeHTML(d); }
+  function paintTree(d) {
+    const t = el.querySelector('#c-tree');
+    if (!t) return;
+    ctx.preserveFocus(t, () => { t.innerHTML = treeHTML(d); }, () => (t.querySelector('[tabindex="0"]') || el.querySelector('#c-filter')).focus());
+    const row = document.activeElement;
+    if (t.contains(row) && row.matches('[role=treeitem]')) {
+      t.querySelector('[tabindex="0"]')?.setAttribute('tabindex', '-1');
+      row.tabIndex = 0;
+      st.focusIdx = Number(row.dataset.i);
+    }
+    const status = el.querySelector('#c-tree-status');
+    status.textContent = treeMessage(d);
+    status.hidden = !status.textContent;
+  }
 
   // ---------- announcements tab ----------
   function newsHTML(d) {
@@ -1036,13 +1348,13 @@ const CourseView = (() => {
         <span style="min-width:0;flex:1"><span style="display:flex;justify-content:space-between;gap:8px"><span style="font-weight:${unseen ? 600 : 500}">${esc(n.title)}</span><small class="sub" style="flex:none">${esc(Core.fmtDay(Core.dayKey(n.at)))}</small></span>
         <span class="pv">${esc(n.text.slice(0, 180))}</span></span></button>`; }).join('')}</section>
       <article class="preview-pane reader" aria-label="Announcement"><div class="pv-head"><div><div class="sub">${esc(d.course.name)} · ${esc(Core.fmtDay(Core.dayKey(sel.at)))}</div><h2 class="h pv-title">${esc(sel.title)}</h2></div>
-        <div class="row-gap"><a class="btn ghost" href="${esc(Kit.safeHref(sel.href))}" target="_blank" rel="noopener">Open in Brightspace ↗</a></div></div>
+        <div class="row-gap"><a class="btn ghost" href="${esc(Kit.safeHref(sel.href))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>
         <div class="ann-html" id="c-ann"></div>
-        ${sel.files && sel.files.length ? `<div class="note">${sel.files.length} attachment${sel.files.length > 1 ? 's' : ''}: ${sel.files.map((x) => esc(x.name)).join(', ')}. Open the announcement in Brightspace to download ${sel.files.length > 1 ? 'them' : 'it'}.</div>` : ''}</article></div>`;
+        ${sel.files?.length ? '<section class="panel attachment-panel" aria-labelledby="attachment-heading" id="c-attachments"></section>' : ''}</article></div>`;
   }
 
   // ---------- due tab ----------
-  const doneKey = (x) => `${x.ou}|${x.title}|${x.day}`;
+  const { doneKey } = Core;
   function dueHTML(d) {
     const g = Core.groupDeadlines(d.deadlines, d.today, { horizon: 14 });
     const pastAll = d.deadlines.filter((x) => x.day < d.today).reverse();
@@ -1051,13 +1363,13 @@ const CourseView = (() => {
       const what = x.role === 'window' ? 'Quiz window' : x.role === 'opens' ? 'Opens' : x.role === 'closes' ? 'Closes' : x.kind === 'quiz' ? 'Quiz due' : 'Due';
       const done = d.done.has(doneKey(x));
       const status = x.kind === 'assignment' && x.statusKnown ? (x.submitted ? '<span class="chip ok">Submitted ✓</span>' : '<span class="chip warn">Not submitted</span>')
-        : `<button class="btn sm${done ? ' done' : ''}" data-a="c-done" data-k="${esc(doneKey(x))}" aria-pressed="${done}">${done ? 'Done ✓' : 'Mark done'}</button>`;
+        : `<button class="btn sm${done ? ' done' : ''}" data-a="c-done" data-k="${esc(doneKey(x))}" aria-pressed="${done}" aria-label="${done ? 'Done' : 'Mark done'}: ${esc(x.title)}">${done ? 'Done ✓' : 'Mark done'}</button>`;
       return `<div class="due-row"><div class="date"><span>${esc(Core.fmtDay(x.day).split(' ')[2])}</span><b class="h">${esc(Core.fmtDay(x.day).split(' ')[1])}</b></div>
         <div style="min-width:0"><div class="tt">${esc(x.title)}</div><div class="sub">${esc(what)} · ${esc(when)} · ${esc(Core.relDays(d.today, x.day))}</div></div>
-        <div class="row-gap">${status}<a class="link" href="${esc(Kit.safeHref(x.href))}" target="_blank" rel="noopener">Open ↗</a></div></div>`;
+        <div class="due-actions">${status}<a class="link" href="${esc(Kit.safeHref(x.href))}" target="_blank" rel="noopener" aria-label="Open ${esc(x.title)} in Brightspace">Open ${Kit.outGlyph}${Kit.blankNote}</a></div></div>`;
     };
-    const block = (label, items, cls) => `<section class="panel"><h2 class="lbl ${cls || ''}">${label} <span class="sub">· ${items.length}</span></h2>${items.length ? items.map(row).join('') : '<p class="empty">Nothing here.</p>'}</section>`;
-    return `<div class="due-wrap">${g.past.length ? block('Past due date · not submitted', g.past, 'bad') : ''}${block('This week', g.week, 'warn')}${g.soon.length || !g.later.length ? block('Next 14 days', g.soon) : ''}${g.later.length ? block('Later', g.later) : ''}
+    const block = (label, items, cls) => `<section class="due-group"><h2 class="lbl ${cls || ''}">${label} <span class="sub">· ${items.length}</span></h2>${items.length ? items.map(row).join('') : '<p class="empty">Nothing here.</p>'}</section>`;
+    return `<div class="course-inner due-wrap"><div class="panel">${g.past.length ? block('Past due date · not submitted', g.past, 'bad') : ''}${block('This week', g.week, 'warn')}${g.soon.length || !g.later.length ? block('Next 14 days', g.soon) : ''}${g.later.length ? block('Later', g.later) : ''}</div>
       ${pastAll.length ? `<details class="panel"><summary class="lbl">Earlier this semester · ${pastAll.length}</summary>${pastAll.map(row).join('')}</details>` : ''}
       <p class="note">Dates come from this course's assignment folders, quiz windows and calendar events. "Submitted" shows when Brightspace reports it; "Mark done" is a note for yourself, saved on this device.</p></div>`;
   }
@@ -1081,24 +1393,24 @@ const CourseView = (() => {
         ${row.category ? `<small>${esc(row.category)}</small>` : ''}</td><td class="sub">${esc(date)}</td>
         <td><strong>${esc(row.displayed ?? '—')}</strong>${row.points && String(row.displayed).replace(/\s/g, '') !== row.points.join('/') ? `<small>Points ${esc(row.points.join(' / '))}</small>` : ''}
         ${row.weight ? `<small>Weight ${esc(row.weight.join(' / '))}</small>` : ''}</td>
-        <td>${hasFeedback ? `<button class="btn" data-a="c-feedback" data-id="${esc(row.id)}" aria-expanded="${open}">Feedback</button>` : ''}</td></tr>
-        ${hasFeedback ? `<tr class="grade-feedback" ${open ? '' : 'hidden'}><td colspan="4"><div><h3 class="lbl">From your lecturer</h3><div data-grade-feedback="${esc(row.id)}"></div></div></td></tr>` : ''}`;
+        <td>${hasFeedback ? `<button class="btn" data-a="c-feedback" data-id="${esc(row.id)}" aria-label="Feedback for ${esc(row.title)}" aria-controls="grade-feedback-${esc(row.id)}" aria-expanded="${open}">Feedback</button>` : ''}</td></tr>
+        ${hasFeedback ? `<tr class="grade-feedback" id="grade-feedback-${esc(row.id)}" ${open ? '' : 'hidden'}><td colspan="4"><div><h3 class="lbl">From your lecturer</h3><div data-grade-feedback="${esc(row.id)}"></div></div></td></tr>` : ''}`;
     }).join('');
-    return `<div class="grades-wrap"><div class="grades-summary">
+    return `<div class="course-inner grades-wrap"><div class="grades-summary">
       <section class="panel"><h2 class="lbl">Released</h2><strong class="grades-count">${g.rows.length} <span class="sub">${g.rows.length === 1 ? 'item' : 'items'}</span></strong><div class="sub">More appear as your lecturers release them</div></section>
       <section class="panel"><h2 class="lbl">Final grade</h2><strong class="grades-final">${esc(g.final ?? 'Not released')}</strong><div class="sub">Shows here once Brightspace releases it</div></section>
-      <section class="panel"><h2 class="lbl">What this course shows</h2><p>Grades as Brightspace displays them.<br>${visible.length ? esc(visible.map(([, label]) => label).join(' and ') + ' appear for items that allow them.') : 'Points and weights are hidden by the course.'}</p></section>
-      </div>${g.rows.length || g.more ? `<section class="grades-table" aria-label="Released grades"><table>
+      </div>${g.rows.length || g.more ? `<section class="grades-table" role="region" tabindex="0" id="released-grades" aria-label="Released grades"><table>
       <thead><tr><th scope="col">Item</th><th scope="col">Released</th><th scope="col">Grade</th><th scope="col">Feedback</th></tr></thead>
       <tbody>${rows}${g.more ? `<tr><td colspan="4" class="sub">${g.more} more grade ${g.more === 1 ? 'item is' : 'items are'} set up in this course. Each one shows up here when it’s released.</td></tr>` : ''}</tbody></table></section>` : ''}
-      ${g.rows.length ? '' : '<section class="panel grades-empty"><h2>No grades released yet</h2><p class="sub">Grades appear here as Brightspace releases them. You’ll see a New badge on this tab when that happens.</p></section>'}</div>`;
+      ${g.rows.length ? '' : '<section class="panel grades-empty"><h2>No grades released yet</h2><p class="sub">Grades appear here as Brightspace releases them. You’ll see a New badge on this tab when that happens.</p></section>'}
+      <p class="note">Grades as Brightspace displays them. ${visible.length ? esc(visible.map(([, label]) => label).join(' and ') + ' appear for items that allow them.') : 'Points and weights are hidden by the course.'}</p></div>`;
   }
 
   async function render(main, vm, c) {
     el = main; ctx = c;
     const route = c.route, ticket = ++rendering;
     const course = vm.allById[route.ou];
-    if (!course) { el.innerHTML = `<div class="wrap"><p class="empty">That course isn't in your enrolments.</p><a href="#/">Back to Home</a></div>`; return; }
+    if (!course) { ctx.preserveFocus(el, () => { el.innerHTML = `<div class="page"><h1>Course unavailable</h1><p class="empty">That course isn't in your enrolments.</p><a class="link" href="#/">Back to Home</a></div>`; }); return; }
     const d = await load(course, vm, route.tab);
     if (ticket !== rendering || c.route !== route) return;
     const previous = data;
@@ -1112,23 +1424,31 @@ const CourseView = (() => {
       st.sel = want;
       if (newlyOpened) revealSel(d, selected);
       if (st.key !== key || !el.querySelector('#c-tree')) {
-        el.innerHTML = header(d) + contentShell(d); st.key = key; st.previewMarkup = null;
+        ctx.preserveFocus(el, () => { el.innerHTML = header(d) + contentShell(d); }); st.key = key; st.previewMarkup = null;
       } else {
-        const h = el.querySelector('.ch'); if (h) h.outerHTML = header(d);
+        const h = el.querySelector('.ch');
+        if (h) ctx.preserveFocus(el, () => {
+          const open = h.querySelector('.course-download').open;
+          h.outerHTML = header(d);
+          el.querySelector('.course-download').open = open;
+        });
         paintTree(d);
       }
       paintPreview(d);
       if (newlyOpened && selected?.kind === 'file') markFileSeen(d, selected);
     } else if (tab === 'news') {
       if (c.route.sel) st.newsSel = c.route.sel;
-      el.innerHTML = header(d) + newsHTML(d); st.key = key;
-      const sel = d.news.find((n) => String(n.id) === String(st.newsSel));
-      const box = el.querySelector('#c-ann'); if (sel && box) { sel.html ? Kit.sanitizeInto(box, sel.html) : (box.textContent = sel.text); markNewsSeen(sel.id); }
+      ctx.preserveFocus(el, () => {
+        el.innerHTML = header(d) + newsHTML(d); st.key = key;
+        const selected = d.news.find((n) => String(n.id) === String(st.newsSel));
+        const box = el.querySelector('#c-ann'); if (selected && box) { selected.html ? Kit.sanitizeInto(box, selected.html) : (box.textContent = selected.text); markNewsSeen(selected.id); }
+        AnnouncementAttachments.show(el.querySelector('#c-attachments'), course.id, selected);
+      });
     } else if (tab === 'grades') {
       if (d.grades?.available && gradeVisit?.ou !== course.id) {
         gradeVisit = { ou: course.id, baseline: d.seenGrades || d.grades.rows.map((g) => g.id) };
       }
-      el.innerHTML = header(d) + gradesHTML(d); st.key = key;
+      ctx.preserveFocus(el, () => { el.innerHTML = header(d) + gradesHTML(d); }); st.key = key;
       if (d.grades?.available) {
         const byId = new Map(d.grades.rows.map((g) => [g.id, g]));
         for (const box of el.querySelectorAll('[data-grade-feedback]')) {
@@ -1142,7 +1462,7 @@ const CourseView = (() => {
         }
       }
     } else {
-      el.innerHTML = header(d) + dueHTML(d); st.key = key;
+      ctx.preserveFocus(el, () => { el.innerHTML = header(d) + dueHTML(d); }); st.key = key;
     }
   }
 
@@ -1156,16 +1476,36 @@ const CourseView = (() => {
   }
 
   // ---------- downloads ----------
-  async function download(mode) {
-    const d = data, sel = st.sel; if (!d || !sel || !sel.startsWith('m:')) return;
+  function paintDownload() {
+    const bar = el.querySelector('.dlbar');
+    if (!bar) return;
+    const dl = st.dl?.key === st.sel && st.dl?.ou === data?.course.id ? st.dl : null;
+    bar.hidden = !dl;
+    if (dl) {
+      Kit.updateProgress(bar.querySelector('.bar'), dl.done, dl.total);
+      bar.querySelector('.sub').textContent = dl.msg;
+    }
+    el.querySelectorAll('#c-preview [data-a=c-zip], #c-preview [data-a=c-folder]').forEach((button) =>
+      button.setAttribute('aria-disabled', String(!!st.dl?.busy)));
+  }
+
+  async function download(mode, sel = st.sel) {
+    const d = data; if (choosingFolder || st.dl?.busy || !d || !sel || !sel.startsWith('m:')) return;
     const mod = sel === 'm:root' ? { title: d.course.name, children: d.tree, path: [], root: true } : d.bySelection.get(sel);
     if (!mod?.children) return;
     const files = Core.flatten(mod.children, 'file'); if (!files.length) return;
     const base = mod.root ? [] : [...mod.path, mod.title];
     const label = Kit.safeName(`${d.course.code} ${mod.root ? d.course.name : Kit.cleanTitle(mod.title)}`);
     let dir = null;
-    if (mode === 'folder') { try { dir = await (await window.showDirectoryPicker({ mode: 'readwrite' })).getDirectoryHandle(label, { create: true }); } catch { return; } }
-    st.dl = { key: sel, done: 0, total: files.length, msg: `Downloading ${files.length} files…` }; paintPreview(d);
+    if (mode === 'folder') {
+      choosingFolder = true;
+      try { dir = await (await window.showDirectoryPicker({ mode: 'readwrite' })).getDirectoryHandle(label, { create: true }); }
+      catch { return; }
+      finally { choosingFolder = false; }
+    }
+    const dl = st.dl = { key: sel, ou: d.course.id, done: 0, total: files.length, busy: true, msg: `Downloading ${files.length} files.` };
+    function progress() { paintDownload(); ctx.announce(dl.msg); }
+    progress();
     const entries = []; let fail = 0, skipped = 0, i = 0;
     const worker = async () => {
       while (i < files.length) {
@@ -1174,18 +1514,22 @@ const CourseView = (() => {
           if (dir && await Kit.existsIn(dir, path)) skipped++;
           else { const bytes = await Kit.fetchFile(f); if (dir) await Kit.writeIn(dir, path, bytes); else entries.push({ name: `${label}/${path}`, data: bytes }); }
         } catch { fail++; }
-        st.dl.done++; st.dl.msg = `${st.dl.done} of ${files.length}${fail ? ` · ${fail} failed` : ''}`; paintPreview(d);
+        dl.done++; dl.msg = `${dl.done} of ${files.length} files${fail ? ` · ${fail} failed` : ''}`; progress();
       }
     };
     await Promise.all([worker(), worker(), worker()]);
-    if (!dir) { entries.sort((a, b) => a.name.localeCompare(b.name)); Kit.saveBlob(Kit.makeZip(entries), `${label}.zip`); }
-    st.dl.msg = `Done: ${files.length - fail - skipped} saved${skipped ? `, ${skipped} already there` : ''}${fail ? `, ${fail} failed` : ''}.`; paintPreview(d, true);
-    setTimeout(() => { if (st.dl && st.dl.key === sel) { st.dl = null; paintPreview(d, true); } }, 6000);
+    try {
+      if (!dir && entries.length) { entries.sort((a, b) => a.name.localeCompare(b.name)); Kit.saveBlob(Kit.makeZip(entries), `${label}.zip`); }
+      dl.msg = `Done: ${files.length - fail - skipped} saved${skipped ? `, ${skipped} already there` : ''}${fail ? `, ${fail} failed` : ''}.`;
+    } catch { dl.msg = 'Could not create the ZIP.'; }
+    dl.busy = false; progress();
+    setTimeout(() => { if (st.dl === dl) { st.dl = null; paintDownload(); } }, 6000);
   }
 
   // ---------- events (forwarded from the shell) ----------
   async function onClick(e) {
     const t = e.target.closest('[data-a]'); if (!t || !data) return false;
+    if (AnnouncementAttachments.onClick(t)) return true;
     const a = t.dataset.a, d = data, ou = d.course.id;
     if (a === 'c-mod') {
       const id = t.dataset.id, ex = expandedSet(ou), wasSel = st.sel === 'm:' + id;
@@ -1193,7 +1537,7 @@ const CourseView = (() => {
       st.focusIdx = Number(t.dataset.i) || 0;
       ctx.navigate(`#/course/${ou}/content/m:${id}`); return true;
     }
-    if (a === 'c-file') { st.focusIdx = Number(t.dataset.i) || st.focusIdx; ctx.navigate(`#/course/${ou}/content/f:${t.dataset.id}`); return true; }
+    if (a === 'c-file') { if (t.dataset.i !== undefined) st.focusIdx = Number(t.dataset.i); ctx.navigate(`#/course/${ou}/content/f:${t.dataset.id}`); return true; }
     if (a === 'c-refresh-content') {
       const selection = st.sel;
       const status = t.closest('#c-preview').querySelector('[data-content-refresh-status]');
@@ -1207,9 +1551,21 @@ const CourseView = (() => {
       finally { t.disabled = false; }
       return true;
     }
-    if (a === 'c-chip') { st.chip = t.dataset.k; paintTree(d); const c = el.querySelector('.chips'); if (c) c.outerHTML = contentShell(d).match(/<div class="chips"[\s\S]*?<\/div>/)[0]; return true; }
+    if (a === 'c-chip') {
+      st.chip = t.dataset.k; paintTree(d);
+      for (const chip of el.querySelectorAll('.chips button')) {
+        const on = chip === t; chip.setAttribute('aria-pressed', on); chip.classList.toggle('on', on);
+      }
+      announceMatches(); return true;
+    }
     if (a === 'c-zip') { download('zip'); return true; }
     if (a === 'c-folder') { download('folder'); return true; }
+    if (a === 'c-zip-root' || a === 'c-folder-root') {
+      const menu = t.closest('details'); menu.open = false; menu.querySelector('summary').focus();
+      download(a === 'c-zip-root' ? 'zip' : 'folder', 'm:root');
+      ctx.navigate(`#/course/${ou}/content/m:root`);
+      return true;
+    }
     if (a === 'c-news') { ctx.navigate(`#/course/${ou}/news/${t.dataset.id}`); return true; }
     if (a === 'c-feedback') {
       const key = `${ou}:${t.dataset.id}`;
@@ -1221,22 +1577,38 @@ const CourseView = (() => {
     }
     if (a === 'c-done') {
       const k = t.dataset.k, done = await Data.Prefs.get('doneItems', []), i = done.indexOf(k);
-      i >= 0 ? done.splice(i, 1) : done.push(k); await Data.Prefs.set('doneItems', done); ctx.refresh(); return true;
+      i >= 0 ? done.splice(i, 1) : done.push(k); await Data.Prefs.set('doneItems', done);
+      ctx.announce(i >= 0 ? 'Marked as to do.' : 'Marked as done.'); ctx.refresh(); return true;
     }
     return false;
   }
 
+  function announceMatches() {
+    const count = st.rows?.length || 0;
+    ctx.announce(count ? `${count} ${count === 1 ? 'match' : 'matches'}.` : 'Nothing matches.');
+  }
+
   function onInput(e) {
     if (e.target.id !== 'c-filter' || !data) return false;
-    st.filter = e.target.value; st.focusIdx = 0; paintTree(data); return true;
+    st.filter = e.target.value; st.focusIdx = 0; paintTree(data); announceMatches(); return true;
   }
 
   /** Tree keyboard navigation and "/" to filter */
   function onKey(e) {
+    const menu = e.target.closest('.course-download[open]');
+    if (menu && e.key === 'Escape') { e.preventDefault(); menu.open = false; menu.querySelector('summary').focus(); return true; }
     if (!data || ctx.route.tab !== 'content') return false;
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
     if (e.key === '/' && !typing) { const f = el.querySelector('#c-filter'); if (f) { e.preventDefault(); f.focus(); f.select(); } return true; }
-    if (e.key === 'Escape' && typing && document.activeElement.id === 'c-filter') { document.activeElement.blur(); return true; }
+    if (e.key === 'Escape' && typing && document.activeElement.id === 'c-filter') {
+      e.preventDefault();
+      const selected = el.querySelector('#c-tree [aria-selected=true]') || el.querySelector('#c-tree [tabindex="0"]');
+      if (selected) {
+        el.querySelector('#c-tree [tabindex="0"]')?.setAttribute('tabindex', '-1');
+        selected.tabIndex = 0; st.focusIdx = Number(selected.dataset.i); selected.focus();
+      }
+      return true;
+    }
     const row = e.target.closest && e.target.closest('.tr'); if (!row) return false;
     const rows = [...el.querySelectorAll('#c-tree .tr')], i = rows.indexOf(row);
     const focus = (j) => {
@@ -1292,12 +1664,16 @@ const CalendarView = (() => {
   const latestAdditions = new Map();
 
   const monthOf = (day) => day.slice(0, 7) + '-01';
-  const startDay = (item) => item.start || (item.opensAt ? Core.dayKey(item.opensAt) : item.day || Core.dayKey(item.at));
+  const endDay = (item) => item.end || item.day || Core.dayKey(item.at);
+  const startDay = (item) => item.start || (item.opensAt ? Core.dayKey(item.opensAt) : endDay(item));
   const itemType = (d) => d.sourceNewsId != null ? 'announcement' : d.role === 'due' ? 'deadline' : 'window';
   const itemTime = (d) => {
-    if (d.sourceNewsId != null) return d.start === d.end ? fmtDay(d.start) : Kit.range(d.start, d.end);
+    if (d.sourceNewsId != null) return d.start === d.end ? fmtDay(d.start) + (d.time ? ' · ' + d.time : '') : Kit.range(d.start, d.end);
     if (d.allDay) return 'All day';
-    if (d.opensAt) return timeSGT(d.opensAt) + '–' + timeSGT(d.at);
+    if (d.opensAt) {
+      if (d.first === d.last) return timeSGT(d.opensAt) + '–' + timeSGT(d.at);
+      return `${fmtDay(d.first)} ${timeSGT(d.opensAt)} – ${fmtDay(d.last)} ${timeSGT(d.at)}`;
+    }
     const labels = { due: 'Due', opens: 'Opens', closes: 'Closes' };
     return (labels[d.role] || '') + ' ' + timeSGT(d.at);
   };
@@ -1313,9 +1689,26 @@ const CalendarView = (() => {
   function eventDetails(item, showCourse = true) {
     const href = item.sourceNewsId != null ? '#/course/' + item.ou + '/news/' + item.sourceNewsId : Kit.safeHref(item.href);
     const attrs = item.sourceNewsId == null ? ' target="_blank" rel="noopener"' : '';
-    const title = href ? `<a href="${esc(href)}"${attrs}>${esc(item.title)}</a>` : esc(item.title);
+    const title = href ? `<a href="${esc(href)}"${attrs}>${esc(item.title)}${attrs ? Kit.blankNote : ''}</a>` : esc(item.title);
     return `<div class="cal-event">${dot(item)}<div><strong>${title}</strong>${showCourse ? `<small>${esc(item.course)} · ${itemType(item) === 'announcement' ? 'From announcement' : itemType(item) === 'window' ? 'Quiz window' : 'Deadline'}</small>` : ''}
       <small class="cal-time">${esc(itemTime(item))}</small></div></div>`;
+  }
+
+  function weekRanges(items, monday, sunday) {
+    const lanes = [];
+    const spanning = items.filter((item) => item.first < item.last)
+      .sort((a, b) => a.first.localeCompare(b.first) || b.last.localeCompare(a.last));
+    const bars = spanning.map((item) => {
+      const start = item.first < monday ? monday : item.first, end = item.last > sunday ? sunday : item.last;
+      const first = Core.daysBetween(monday, start), last = Core.daysBetween(monday, end);
+      let lane = lanes.findIndex((occupiedThrough) => occupiedThrough < first);
+      if (lane < 0) lane = lanes.length;
+      lanes[lane] = last;
+      const continued = (start !== item.first ? ' continues-left' : '') + (end !== item.last ? ' continues-right' : '');
+      return `<span class="cal-chip cal-range ${itemType(item)}${continued}" title="${esc(item.title)}"
+        style="grid-column:${first + 1}/${last + 2};grid-row:${lane + 1}"> ${dot(item)}<span>${esc(item.title)}</span></span>`;
+    }).join('');
+    return { bars, laneCount: lanes.length };
   }
 
   function monthHTML(first, last, items, vm) {
@@ -1323,14 +1716,21 @@ const CalendarView = (() => {
     for (let monday = first; monday <= last; monday = addDays(monday, 7)) {
       const week = vm.week1 ? Core.weekNumber(vm.week1, monday) : null;
       const isoWeek = 1 + Math.floor(Core.daysBetween(date(addDays(monday, 3)).getUTCFullYear() + '-01-01', addDays(monday, 3)) / 7);
+      const sunday = addDays(monday, 6), inWeek = items.filter((item) => item.first <= sunday && item.last >= monday);
+      const { bars, laneCount } = weekRanges(inWeek, monday, sunday);
       const cells = weekDays.map((_, i) => {
-        const key = addDays(monday, i), day = date(key), data = byDay(items, key);
+        const key = addDays(monday, i), day = date(key);
+        const data = inWeek.filter((item) => item.first <= key && item.last >= key);
         const label = [fullDay.format(day), holidays[key], ...(data.length ? data.map((item) => item.title + ' ' + itemTime(item)) : ['Nothing scheduled'])].filter(Boolean).join(', ');
-        const chips = data.map((item) => `<span class="cal-chip ${itemType(item)}" style="--course-color:${item.color}">${dot(item)}<span><b>${esc(itemTime(item))}</b> ${esc(item.title)}</span></span>`).join('');
-        return `<button class="cal-day ${monthOf(key) === month ? '' : 'outside'}" data-a="cal-day" data-k="${key}" aria-label="${esc(label)}" aria-pressed="${key === selected}">
+        const chips = data.filter((item) => item.first === item.last).map((item) => {
+          const time = item.time ? 'Due ' + item.time : item.sourceNewsId != null ? '' : itemTime(item).trim();
+          return `<span class="cal-chip ${itemType(item)}" title="${esc(item.title)}" style="--course-color:${item.color}">${dot(item)}${time ? `<b>${esc(time)}</b>` : ''}</span>`;
+        }).join('');
+        return `<button class="cal-day ${monthOf(key) === month ? '' : 'outside'}" data-a="cal-day" data-k="${key}" aria-label="${esc(label)}" aria-pressed="${key === selected}" tabindex="${key === selected ? 0 : -1}">
           <span class="cal-day-head"><span class="${key === vm.today ? 'cal-today' : ''}">${day.getUTCDate() === 1 ? esc(day.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })) + ' ' : ''}${day.getUTCDate()}</span>${holidays[key] ? `<small>${esc(holidays[key])}</small>` : ''}</span>${chips}</button>`;
       });
-      rows += `<div class="cal-row"><div class="cal-week">Wk ${week > 0 ? week : isoWeek}</div>${cells.join('')}</div>`;
+      rows += `<div class="cal-row cal-week-row" style="--range-lanes:${laneCount}"><div class="cal-week">Wk ${week > 0 ? week : isoWeek}</div>
+        ${cells.join('')}${bars ? `<div class="cal-ranges" aria-hidden="true">${bars}</div>` : ''}</div>`;
     }
     return `<section class="cal-grid" aria-label="Month"><div class="cal-row cal-weekdays"><span></span>${weekDays.map((day) => '<span>' + day + '</span>').join('')}</div>${rows}</section>`;
   }
@@ -1338,13 +1738,13 @@ const CalendarView = (() => {
   function agendaHTML(first, items, vm) {
     const days = new Map();
     for (const item of items) {
-      const day = startDay(item) < first ? first : startDay(item);
+      const day = item.first < first ? first : item.first;
       if (!days.has(day)) days.set(day, []);
       days.get(day).push(item);
     }
     const groups = [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, entries]) =>
       `<div class="cal-agenda-row"><div><strong>${fmtDay(day)}</strong><small>${Core.relDays(vm.today, day)}</small></div><div>${entries.map((item) => eventDetails(item)).join('')}</div></div>`).join('');
-    return `<section class="panel cal-agenda" aria-label="Agenda">${groups || '<p class="empty">Nothing scheduled in this month.</p>'}</section>`;
+    return `<section class="panel cal-agenda" aria-label="Agenda">${groups || '<p class="empty">Nothing scheduled in this view.</p>'}</section>`;
   }
 
   function render(vm) {
@@ -1352,34 +1752,34 @@ const CalendarView = (() => {
     const first = Core.weekStart(month), d = date(month);
     const next = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
     const last = addDays(Core.weekStart(addDays(next, -1)), 6);
-    const suggestions = Core.findDatesInAnnouncements(vm.allNews, vm.week1);
+    const suggestions = Core.findDatesInAnnouncements(vm.allNews, vm.week1, vm.deadlines || []);
     const additions = new Map([...Object.entries(vm.calendarAdds), ...latestAdditions]);
-    const decorate = (item) => ({ ...item, course: vm.byId[item.ou].name, color: vm.byId[item.ou].color });
+    const decorate = (item) => ({ ...item, first: startDay(item), last: endDay(item), course: vm.byId[item.ou].name, color: vm.byId[item.ou].color });
     const items = [...(vm.deadlines || []), ...additions.values()].filter((item) => vm.byId[item.ou]).map(decorate);
-    const from = mode === 'month' ? first : month, until = mode === 'month' ? last : addDays(next, -1);
+    const from = first, until = last;
     const visible = items.filter((item) => !filters.has(item.ou) && intersectsDays(item, from, until));
-    model = { suggestions, visible };
+    model = { suggestions, visible, first, last };
     const selectedItems = byDay(items.filter((item) => !filters.has(item.ou)), selected);
-    return `<div class="wrap calendar-wrap">
-      <header class="top"><div><div class="sub">Calendar · ${esc(vm.sem.label)}${vm.week > 0 ? ' · Week ' + vm.week : ''}</div>
-      <div class="row-gap"><h1 class="h">${months.format(d)}</h1>${control('month', '-1', '‹', 'aria-label="Previous month"')}${control('today', '', 'Today')}${control('month', '1', '›', 'aria-label="Next month"')}</div></div>
-      <div class="row-gap"><div class="cal-switch" role="group" aria-label="View">${['month', 'agenda'].map((m) => control('mode', m, m === 'month' ? 'Month' : 'Agenda', 'aria-pressed="' + (mode === m) + '"')).join('')}</div>
-      <button class="btn pri" data-a="cal-export" title="One-time export of the visible calendar" ${visible.length ? '' : 'disabled'}>Download .ics</button></div></header>
+    const paging = control('month', '-1', '‹', 'aria-label="Previous month"') + control('today', '', 'Today') + control('month', '1', '›', 'aria-label="Next month"');
+    const actions = `<div class="row-gap"><div class="cal-switch" role="group" aria-label="View">${['month', 'agenda'].map((m) => control('mode', m, m === 'month' ? 'Month' : 'Agenda', 'aria-pressed="' + (mode === m) + '"')).join('')}</div>
+      <button class="btn pri" data-a="cal-export" title="${visible.length ? 'One-time export of the visible calendar' : 'Nothing to export in this view'}" ${visible.length ? '' : 'disabled'}>Download .ics</button></div>`;
+    return `<div class="page calendar-wrap">
+      ${Kit.pageHead(`Calendar · ${vm.sem.label}${vm.week > 0 ? ' · Week ' + vm.week : ''}`, months.format(d), actions, paging)}
       <div class="cal-layout">${mode === 'month' ? monthHTML(first, last, visible, vm) : agendaHTML(from, visible, vm)}
       <aside class="cal-aside"><section class="panel" aria-label="Selected day"><h2>${fullDay.format(date(selected))}</h2><div class="sub">${esc(Core.relDays(vm.today, selected))}${holidays[selected] ? ' · ' + esc(holidays[selected]) : ''}</div>
-      ${selectedItems.length ? selectedItems.map((item) => eventDetails(item)).join('') : '<p class="note">Nothing due or scheduled.</p>'}</section>
-      <section class="panel" aria-label="Found in announcements"><h2>Found in announcements</h2><p class="note">Dates inferred from announcements and the semester’s teaching weeks.</p>
-      ${suggestions.length ? suggestions.map((item, i) => {
+      ${selectedItems.length ? selectedItems.map((item) => eventDetails(item)).join('') : '<p class="note">Nothing due or scheduled.</p>'}${suggestions.length ? '' : '<p class="note">No dated assessments found in announcements.</p>'}</section>
+      ${suggestions.length ? `<section class="panel" aria-label="Found in announcements"><h2>Found in announcements</h2><p class="note">Dates inferred from announcements and the semester's teaching weeks.</p>
+      ${suggestions.map((item, i) => {
         const added = additions.has(Core.calendarId(item)), info = decorate(item);
         return `<div class="cal-suggestion">${dot(info)}<div><strong>${esc(item.title)}</strong><small>${esc(info.course)} · ${esc(itemTime(item))}</small>
-        <a href="#/course/${item.ou}/news/${esc(item.sourceNewsId)}">From: “${esc(item.title)}”</a></div><button class="btn${added ? ' done' : ''}" data-a="cal-add" data-k="${i}" ${added ? 'disabled' : ''}>${added ? 'Added' : 'Add'}</button></div>`;
-      }).join('') : '<p class="note">No dated assessments found.</p>'}</section>
-      <section class="panel" aria-label="Calendar courses">${vm.visible.map((c) => `<label class="cal-filter"><input type="checkbox" data-a="cal-filter" data-k="${c.id}" style="accent-color:${c.color}" ${filters.has(c.id) ? '' : 'checked'}><span>${esc(c.name)}</span><small>${items.filter((item) => item.ou === c.id && intersectsDays(item, from, until)).length}</small></label>`).join('')}
+        <a href="#/course/${item.ou}/news/${esc(item.sourceNewsId)}">From: "${esc(item.title)}"</a></div><button class="btn${added ? ' done' : ''}" data-a="cal-add" data-k="${i}" aria-label="${added ? 'Added' : 'Add'} ${esc(item.title)}" aria-disabled="${added}">${added ? 'Added' : 'Add'}</button></div>`;
+      }).join('')}</section>` : ''}
+      <section class="panel" aria-label="Calendar courses"><h2 class="lbl">Courses</h2>${vm.visible.map((c) => `<label class="cal-filter"><input type="checkbox" data-a="cal-filter" data-k="${c.id}" aria-label="${esc(c.name)}" style="accent-color:${c.color}" ${filters.has(c.id) ? '' : 'checked'}><span>${esc(c.name)}</span><small>${items.filter((item) => item.ou === c.id && intersectsDays(item, from, until)).length} due</small></label>`).join('')}
       <div class="cal-key"><span><i class="cal-chip deadline"></i>Deadline from Brightspace</span><span><i class="cal-chip window"></i>Quiz window</span><span><i class="cal-chip announcement"></i>Added from an announcement</span></div></section>
       </aside></div></div>`;
   }
 
-  async function onClick(el, vm, refresh) {
+  async function onClick(el, vm, refresh, announce) {
     const action = el.dataset.a, key = el.dataset.k;
     if (!action.startsWith('cal-')) return false;
     if (action === 'cal-export') {
@@ -1388,14 +1788,15 @@ const CalendarView = (() => {
     }
     if (action === 'cal-add') {
       const item = model.suggestions[Number(key)];
-      if (!item || el.disabled) return true;
+      if (!item || el.getAttribute('aria-disabled') === 'true') return true;
       const id = Core.calendarId(item);
-      el.disabled = true;
+      el.setAttribute('aria-disabled', 'true');
       latestAdditions.set(id, item);
       const prefs = await Data.Prefs.get('calendarAdds', {});
       await Data.Prefs.set('calendarAdds', { ...prefs, ...Object.fromEntries(latestAdditions) });
       await refresh();
       latestAdditions.delete(id);
+      announce(`Added ${item.title} to Calendar.`);
       return true;
     }
     if (action === 'cal-mode') mode = key;
@@ -1410,11 +1811,26 @@ const CalendarView = (() => {
       month = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + Number(key), 1)).toISOString().slice(0, 10);
       selected = month;
     }
+    if (action === 'cal-month' || action === 'cal-today') announce(months.format(date(month)));
     refresh(false);
     return true;
   }
 
-  return { title: 'Calendar', render, onClick, reset: () => { latestAdditions.clear(); filters.clear(); } };
+  function onKey(event, repaint, announce) {
+    const day = event.target.closest('[data-a=cal-day]');
+    if (!day || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return false;
+    const offsets = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+    if (!Object.hasOwn(offsets, event.key) && event.key !== 'Home' && event.key !== 'End') return false;
+    event.preventDefault();
+    const current = day.dataset.k;
+    selected = event.key === 'Home' ? Core.weekStart(current) : event.key === 'End' ? addDays(Core.weekStart(current), 6) : addDays(current, offsets[event.key]);
+    if (selected < model.first || selected > model.last) { month = monthOf(selected); announce(months.format(date(month))); }
+    const next = selected;
+    repaint(() => document.querySelector(`[data-a=cal-day][data-k="${next}"]`)?.focus());
+    return true;
+  }
+
+  return { title: 'Calendar', render, onClick, onKey, reset: () => { latestAdditions.clear(); filters.clear(); } };
 })();
 
 
@@ -1434,7 +1850,7 @@ const Search = (() => {
     dialog.setAttribute('aria-label', 'Search');
     dialog.innerHTML = `<div class="search-top">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input type="search" role="combobox" aria-label="Search saved course data" placeholder="Search course data" aria-autocomplete="list" aria-controls="search-results" aria-expanded="true" autocomplete="off" autofocus>
+      <input type="search" role="combobox" aria-label="Search saved course data" placeholder="Search course data" aria-autocomplete="list" aria-controls="search-results" aria-expanded="false" autocomplete="off" autofocus>
       <button class="btn ghost" type="button" data-search="close" aria-label="Close search"><kbd>Esc</kbd></button></div>
       <div class="search-scopes"><div role="group" aria-label="Search scope"></div><span role="status"></span></div>
       <div id="search-results" role="listbox" aria-label="Results"></div><div class="search-load"></div>
@@ -1447,7 +1863,7 @@ const Search = (() => {
     input.addEventListener('input', () => repaint());
     dialog.addEventListener('click', onClick);
     dialog.addEventListener('close', () => {
-      if (!dialog.open) (invoker?.isConnected ? invoker : root.querySelector('[data-a=search]'))?.focus();
+      if (!dialog.open && invoker) (invoker.isConnected ? invoker : root.querySelector('[data-a=search]'))?.focus();
     });
     root.append(dialog);
   }
@@ -1490,13 +1906,19 @@ const Search = (() => {
           add('deadline', d.title, [q?.title, q?.text].filter(Boolean).join(' '), course + '/due', d.href,
             { detail: d.day ? Core.fmtDay(d.day) + ' · ' + Core.timeSGT(d.at) : '' });
         }
-        for (const n of news?.v || []) add('news', n.title, n.text, course + '/news/' + encodeURIComponent(n.id), n.href);
+        for (const n of news?.v || []) {
+          const destination = course + '/news/' + encodeURIComponent(n.id);
+          add('news', n.title, n.text, destination, n.href);
+          for (const file of n.files || []) {
+            if (file.name) add('news', file.name, '', destination, n.href, { detail: 'Attachment · ' + n.title });
+          }
+        }
         for (const q of quizzes?.v || []) {
           if (!quizKeys.has(String(q.id))) add('quiz', q.title, q.text, course, q.href);
         }
         for (const entry of Core.flatten(tree?.v || [])) {
           const module = entry.kind === 'module';
-          add(entry.kind, entry.title, entry.path.join(' '), course + '/content/' + (module ? 'm:' : 'f:') + entry.id,
+          add(entry.kind, module ? Kit.cleanTitle(entry.title) : entry.title, [entry.title, ...entry.path].join(' '), course + '/content/' + (module ? 'm:' : 'f:') + entry.id,
             module ? Kit.moduleHref(c.id, entry.id) : entry.kind === 'file' ? Kit.fileUrl(entry) : entry.href,
             { ext: entry.ext, detail: entry.path.at(-1) || '' });
         }
@@ -1512,18 +1934,19 @@ const Search = (() => {
     const query = input.value.trim();
     matches = Core.rankSearch(index, query);
     count.textContent = query ? matches.length + (matches.length === 1 ? ' result' : ' results') : '';
-    let group;
-    list.innerHTML = matches.map((entry, i) => {
+    const groups = [];
+    matches.forEach((entry, i) => {
       const label = groupLabels[entry.kind];
-      const heading = group !== label ? `<div class="search-group lbl" role="presentation">${label}</div>` : '';
-      group = label;
-      const badge = entry.kind === 'file' ? Kit.extBadge(entry.ext) : `<span class="search-badge ${entry.kind}">${typeLabels[entry.kind]}</span>`;
+      if (groups.at(-1)?.label !== label) groups.push({ label, rows: [] });
+      const badge = entry.kind === 'file' ? Kit.extBadge(entry.ext) : `<span class="search-badge search-badge--${entry.kind}">${typeLabels[entry.kind]}</span>`;
       const context = [entry.c.name, entry.detail].filter(Boolean).join(' · ');
       const snippet = entry.kind === 'news' ? Core.searchExcerpt(entry.body, query) : '';
-      return `${heading}<a class="search-result" href="${esc(entry.satchel)}" role="option" id="search-hit-${i}" aria-selected="false" tabindex="-1"
+      groups.at(-1).rows.push(`<a class="search-result" href="${esc(entry.satchel)}" role="option" id="search-hit-${i}" aria-selected="false" tabindex="-1"
         data-search="result" data-index="${i}">${badge}<span class="search-info"><strong>${Core.highlightSearch(entry.title, query)}</strong>
-        <small><span class="dot" style="background:${entry.c.color}" aria-hidden="true"></span>${Core.highlightSearch(context, query)}${snippet ? ' · ' + Core.highlightSearch(snippet, query) : ''}</small></span><span class="search-enter">Enter to open</span></a>`;
-    }).join('');
+        <small><span class="dot" style="background:${entry.c.color}" aria-hidden="true"></span>${Core.highlightSearch(context, query)}${snippet ? ' · ' + Core.highlightSearch(snippet, query) : ''}</small></span><span class="search-enter">Enter to open</span></a>`);
+    });
+    list.innerHTML = groups.map(({ label, rows }, i) => `<div role="group" aria-labelledby="search-group-${i}"><div class="search-group lbl" id="search-group-${i}">${label}</div>${rows.join('')}</div>`).join('');
+    input.setAttribute('aria-expanded', String(matches.length > 0));
     loadBox.innerHTML = `${query && !matches.length ? '<p class="empty">No matches in saved data.</p>' : ''}${missing.map((sem) => {
       const count = sem.courses.length;
       const name = sem.key === 'other' ? sem.label : 'Semester ' + sem.sem;
@@ -1548,15 +1971,12 @@ const Search = (() => {
     if (external) {
       const href = Kit.safeHref(result.href);
       if (href !== '#') window.open(href, '_blank', 'noopener,noreferrer');
-    } else {
-      close();
-      navigate(result.satchel);
-    }
+    } else navigate(result.satchel);
   }
 
   function paintScopes() {
     scopes.innerHTML = scopeLabels.map(([key, label]) => `<button class="btn" data-search="scope" data-key="${key}"
-      aria-pressed="${key === scope}" ${key === 'course' && route.view !== 'course' ? 'disabled' : ''}>${label}</button>`).join('');
+      aria-pressed="${key === scope}" ${key === 'course' && route.view !== 'course' ? 'disabled title="Open a course to search it"' : ''}>${label}</button>`).join('');
   }
 
   async function onClick(event) {
@@ -1589,7 +2009,7 @@ const Search = (() => {
     if (event.key === 'Enter') { event.preventDefault(); useResult(active, event.ctrlKey || event.metaKey); }
   }
 
-  function close() { revision++; dialog.close(); }
+  function close(restoreFocus = true) { revision++; if (!restoreFocus) invoker = null; dialog.close(); }
   function open(from, current, currentRoute, go) {
     if (dialog.open || !current) return;
     invoker = from;
@@ -1603,9 +2023,8 @@ const Search = (() => {
     dialog.showModal(); input.focus();
     readSaved();
   }
-  return { mount, open, onKey, get opened() { return dialog.open; } };
+  return { mount, open, close, onKey, get opened() { return dialog.open; } };
 })();
-
 
 // ---- src/courses.js ----
 const CoursesView = (() => {
@@ -1617,16 +2036,16 @@ const CoursesView = (() => {
     const open = menuId === course.id;
     const hidden = vm.hidden.has(course.id), pinned = vm.pinned.has(course.id);
     const button = (action, label, attrs = '') =>
-      `<button type="button" role="menuitem" data-a="manage-${action}" data-id="${course.id}" ${attrs}>${label}</button>`;
+      `<button type="button" role="${action === 'move' ? 'menuitemradio' : 'menuitem'}" data-a="manage-${action}" data-id="${course.id}" ${attrs}>${label}</button>`;
     const choices = vm.semesters.map((s) => button('move', esc(s.label) + (s.key === sem.key ? ' ✓' : ''),
-      `data-k="${esc(s.key)}" aria-current="${s.key === sem.key}"`)).join('');
+      `data-k="${esc(s.key)}" aria-checked="${s.key === sem.key}"`)).join('');
     return `<div class="manage-options">
       ${hidden && !compact ? `<button type="button" class="btn" data-a="manage-hide" data-id="${course.id}" aria-label="Show ${esc(course.name)}">Show</button>` : ''}
       <button type="button" class="btn ghost ellipsis" data-a="manage-menu" data-id="${course.id}" aria-label="Options for ${esc(course.name)}"
         aria-haspopup="menu" aria-expanded="${open}">⋯</button>
       ${open ? `<div role="menu" aria-label="Options for ${esc(course.name)}" class="menu manage-menu">
         ${button('pin', pinned ? 'Unpin from sidebar' : 'Pin to top of sidebar')}
-        <div class="lbl" aria-hidden="true">Move to semester</div>${choices}
+        <div role="group" aria-labelledby="move-${course.id}"><div class="lbl" id="move-${course.id}">Move to semester</div>${choices}</div>
         ${button('hide', hidden ? 'Show in Satchel' : 'Hide from Satchel')}</div>` : ''}
     </div>`;
   }
@@ -1639,6 +2058,7 @@ const CoursesView = (() => {
     const info = [pinned ? 'Pinned' : '', hidden ? 'Hidden' : '', vm.unseenBy[course.id] ? vm.unseenBy[course.id] + ' new' : ''].filter(Boolean);
     let status = '';
     if (upcoming) status = Core.fmtDay(upcoming.day) + ' · ' + upcoming.title;
+    else if (course.end && Core.dayKey(course.end) < vm.today || sem.key !== 'other' && vm.curKey && sem.key < vm.curKey) status = 'Ended';
     else if (sem.key === vm.sem.key && vm.deadlines && !hidden) status = 'Nothing due';
     return `<article class="card manage-card${hidden ? ' is-hidden' : ''}" data-course="${course.id}">
       ${code(course)}<a class="manage-link" href="#/course/${course.id}">${esc(course.name)}</a>
@@ -1662,9 +2082,8 @@ const CoursesView = (() => {
 
   function render(vm) {
     const count = Object.keys(vm.allById).length;
-    return `<div class="wrap manage-wrap"><header class="top"><div><div class="sub">${count} enrolled ${count === 1 ? 'course' : 'courses'}</div>
-      <h1 class="h">All courses</h1></div><input class="manage-search" type="search" data-a="manage-search" aria-label="Find a course"
-      placeholder="Find a course or code" value="${esc(query)}"></header>
+    const find = `<input class="manage-search" type="search" data-a="manage-search" aria-label="Find a course" placeholder="Find a course or code" value="${esc(query)}">`;
+    return `<div class="page manage-wrap">${Kit.pageHead(`${count} enrolled ${count === 1 ? 'course' : 'courses'}`, 'All courses', find)}
       <div class="manage-sections">${sections(vm)}</div><p class="note">Courses are grouped by their Brightspace semester code. Organisation changes are saved on this device.</p></div>`;
   }
 
@@ -1706,6 +2125,7 @@ const CoursesView = (() => {
     const menu = main.querySelector('.manage-menu');
     if (!menu) return false;
     if (e.key === 'Escape') { e.preventDefault(); closeMenu(main, true); return true; }
+    if (e.key === 'Tab') { closeMenu(main, true); return false; }
     const items = [...menu.querySelectorAll('button')], i = items.indexOf(e.target);
     if (i < 0) return false;
     const offset = { ArrowDown: 1, ArrowUp: -1 }[e.key];
@@ -1752,7 +2172,6 @@ const CoursesView = (() => {
   return { title: 'All courses', render, renderList, onClick, onInput, onToggle, onKey, closeOutside, leave: () => { menuId = null; } };
 })();
 
-
 // ---- src/settings.js ----
 const SettingsView = (() => {
   const { esc } = Core;
@@ -1762,20 +2181,20 @@ const SettingsView = (() => {
     ['manual', 'Only on Refresh', 'You decide when to sync'],
   ];
   const keys = [['Ctrl K', 'Open Search'], ['/', 'Filter the content tree or open Search outside a course'],
-    ['G then H', 'Go to Home'], ['G then C', 'Go to Calendar'], ['↑ ↓ ← →', 'Navigate the content tree or move through search results with ↑ ↓'],
+    ['G then H', 'Go to Home'], ['G then C', 'Go to Calendar'], ['↑ ↓ ← →', 'Navigate the content tree, calendar or search results'],
     ['Enter', 'Open the selected result in Satchel'], ['Ctrl + Enter', 'Open the selected result in Brightspace'], ['Esc', 'Close Search or menus']];
   let draft = null, showReset = false, saved = false, notice = '';
 
-  function render(vm, { syncing, synced, error }) {
+  function render(vm, { syncing, synced, error, shortcuts }) {
     const rows = Object.keys(vm.allById).length;
-    return `<div class="wrap settings-wrap">
-      <header class="top"><div><div class="sub">Saved in this browser only</div><h1 class="h">Settings</h1></div></header>
+    return `<div class="page settings-wrap">
+      ${Kit.pageHead('Saved in this browser only', 'Settings')}
       <section class="panel" aria-labelledby="settings-you"><h2 id="settings-you">You</h2>
       <form class="settings-name" data-a="settings-name">
         <label for="preferred-name">What should Satchel call you?</label>
-        <input id="preferred-name" type="text" value="${esc(draft ?? vm.displayName)}" maxlength="80" placeholder="${esc(vm.brightspaceName)}" aria-describedby="settings-name-help">
+        <div class="row-gap"><input id="preferred-name" type="text" value="${esc(draft ?? vm.displayName)}" maxlength="80" placeholder="${esc(vm.brightspaceName)}" aria-describedby="settings-name-help"><button class="btn" id="save-name" type="submit">Save name</button></div>
         <span id="settings-name-help" class="sub">${vm.brightspaceName ? 'Brightspace name: ' + esc(vm.brightspaceName) + '. ' : ''}Leave blank to use your Brightspace name.</span>
-        <div class="row-gap"><button class="btn" type="submit">Save name</button><span class="sub" role="status">${saved ? 'Saved' : ''}</span></div>
+        ${saved ? '<span class="sub" role="status">Saved</span>' : ''}
       </form></section>
       <section class="panel" aria-labelledby="settings-courses"><h2 id="settings-courses">Courses &amp; semesters</h2>
         <p class="sub">Move courses between semesters, hide courses from Satchel, or pin them to the sidebar.</p>
@@ -1783,16 +2202,17 @@ const SettingsView = (() => {
         <a class="link" href="#/courses">See all ${rows} courses →</a></section>
       <section class="panel" aria-labelledby="settings-sync"><h2 id="settings-sync">Sync</h2>
         <div role="radiogroup" aria-label="Check Brightspace for changes"><div class="settings-shortcut-label">Check Brightspace for changes</div>
-        ${frequencies.map(([id, label, description]) => `<label class="sync-option"><input type="radio" name="syncFrequency" value="${id}" data-a="settings-frequency" ${Data.policy === id ? 'checked' : ''}><span>${label}</span><small class="sub">${description}</small></label>`).join('')}</div>
-        <div class="row-gap"><button class="btn pri" data-a="settings-sync" ${syncing ? 'disabled' : ''}>Sync everything now</button>
-        <span class="sub" role="status">${syncing ? 'Syncing…' : error ? esc(error) : synced ? `Last full sync ${Kit.ago(synced.at)} · ${synced.count} courses · ${synced.seconds}s` : ''}</span></div></section>
+        ${frequencies.map(([id, label, description]) => `<label class="sync-option"><input type="radio" name="syncFrequency" value="${id}" data-a="settings-frequency" ${Data.policy === id ? 'checked' : ''}><span>${label}<small class="sub">${description}</small></span></label>`).join('')}</div>
+        <div class="row-gap"><button class="btn pri" data-a="settings-sync" aria-disabled="${!!syncing}">Sync everything now</button>
+        <span class="sub">${syncing ? 'Syncing…' : error ? esc(error) : synced ? `Last full sync ${Kit.ago(synced.at)} · ${synced.count} courses${synced.seconds ? ` · ${synced.seconds}s` : ''}` : ''}</span></div></section>
       <section class="panel" aria-labelledby="settings-data"><h2 id="settings-data">Data on this device</h2>
         <p class="sub">Satchel saves course data in this browser so it opens quickly. File contents stay in Brightspace.</p>
-        <div class="settings-actions"><span>Saved course data</span><button class="btn" data-a="settings-clear" ${syncing ? 'disabled' : ''}>Clear and re-sync</button>
-        <span>Read status, Mark done, calendar additions and preferences</span><button class="btn danger" data-a="settings-reset" aria-expanded="${showReset}" ${syncing ? 'disabled' : ''}>Reset preferences</button></div>
+        <div class="settings-actions"><span>Saved course data</span><button class="btn" data-a="settings-clear" aria-disabled="${!!syncing}">Clear and re-sync</button>
+        <span>Your marks and preferences</span><button class="btn danger" data-a="settings-reset" aria-expanded="${showReset}" aria-disabled="${!!syncing}">Reset preferences</button></div>
         ${showReset ? '<div class="settings-confirm" role="group" aria-label="Confirm reset"><strong>Reset all Satchel preferences?</strong><p class="sub">Your preferred name, course organisation, saved dates and read status will be cleared.</p><div class="row-gap"><button class="btn" data-a="settings-cancel">Cancel</button><button class="btn danger" data-a="settings-confirm">Reset now</button></div></div>' : ''}
         ${notice ? `<p class="sub" role="status">${esc(notice)}</p>` : ''}</section>
       <section class="panel" aria-labelledby="settings-keys"><h2 id="settings-keys">Keyboard shortcuts</h2>
+        <label class="sync-option"><input type="checkbox" data-a="settings-shortcuts" ${shortcuts ? 'checked' : ''}> Single-key shortcuts (/, G then H, G then C)</label>
         <dl class="settings-keys">${keys.map(([key, what]) => `<dt><kbd>${esc(key)}</kbd></dt><dd>${esc(what)}</dd>`).join('')}</dl></section>
     </div>`;
   }
@@ -1809,7 +2229,6 @@ const SettingsView = (() => {
     await Data.Prefs.set('displayName', field.value.trim());
     draft = null; saved = true;
     await refresh();
-    document.getElementById('preferred-name')?.focus();
   }
 
   async function onChange(el, refresh) {
@@ -1817,11 +2236,11 @@ const SettingsView = (() => {
     await Data.Prefs.set('syncFrequency', el.value);
     Data.setPolicy(el.value);
     await refresh();
-    document.querySelector('[name=syncFrequency]:checked')?.focus();
   }
 
   async function onClick(el, main, handlers) {
     const action = el.dataset.a;
+    if (el.getAttribute('aria-disabled') === 'true') return;
     if (action === 'settings-sync' || action === 'settings-clear') {
       if (!el.disabled) await handlers.sync(true, true, action === 'settings-clear');
       return;
@@ -1874,6 +2293,11 @@ const UI = (() => {
   body{font:14px/1.45 Inter,ui-sans-serif,system-ui,"Segoe UI",Roboto,sans-serif}
   a{color:inherit;text-decoration:none} a:hover{color:var(--acc-ink)} button{font:inherit;color:inherit}
   :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+  h1[tabindex="-1"]:focus{outline:none}
+  .skip-link{position:fixed;top:8px;left:8px;z-index:20;transform:translateY(-150%)}
+  .skip-link:focus{transform:none}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+  @media(prefers-reduced-motion:reduce){.skel{animation:none!important} *{transition:none!important}}
   .h{font-family:"Space Grotesk",Inter,ui-sans-serif,system-ui,sans-serif;letter-spacing:-.01em}
   .app{display:flex;min-height:100vh}
   .side{flex:0 0 272px;background:var(--side);border-right:1px solid var(--line);padding:20px 14px;display:flex;flex-direction:column;gap:14px;position:sticky;top:0;height:100vh;overflow:auto}
@@ -1885,7 +2309,8 @@ const UI = (() => {
   .sem>button{width:100%;min-height:52px;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--ctl);border-radius:10px;background:#fff;cursor:pointer;text-align:left}
   .menu{position:absolute;z-index:10;top:58px;left:0;right:0;background:#fff;border:1px solid var(--ctl);border-radius:10px;box-shadow:0 10px 30px rgba(22,24,29,.14);padding:6px}
   .menu button{width:100%;min-height:44px;display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border:0;border-radius:8px;background:none;cursor:pointer;text-align:left}
-  .menu button[aria-selected=true]{background:var(--acc-soft);font-weight:600}
+  .sem ul{list-style:none;margin:0}
+  .menu button[aria-current=true],.menu button[aria-checked=true]{background:var(--acc-soft);font-weight:600}
   .hov:hover,.menu button:hover{background:#ECEBE5}
   .navl{display:flex;flex-direction:column;gap:2px}
   .side-search{width:100%;min-height:40px;padding:0 10px;gap:8px;border-color:var(--line);color:var(--mute)}
@@ -1912,14 +2337,16 @@ const UI = (() => {
   .search-info small,.search-enter{color:var(--mute);font-size:12px}.search-info .dot{width:8px;height:8px;margin-right:6px}
   .search-enter{display:none}.search-result[aria-selected=true] .search-enter{display:inline}
   .search-badge{width:44px;flex:none;padding:3px 0;border-radius:5px;text-align:center;font-size:12px;font-weight:600;background:var(--line2);color:var(--mute)}
-  .search-badge.news{background:var(--acc-soft);color:var(--acc-ink)}.search-badge.deadline,mark{background:var(--warn-soft);color:inherit}
+  #search-results{padding-bottom:10px}
+  .search-badge--news{background:var(--acc-soft);color:var(--acc-ink)}.search-badge--deadline,mark{background:var(--warn-soft);color:inherit}
   mark{border-radius:2px}
   .search-load:not(:empty){padding:8px 18px;display:flex;flex-wrap:wrap;gap:8px}
   .search-load .empty{width:100%;margin:0;padding:5px 0}
   .search-dialog footer{flex-wrap:wrap;gap:16px;background:var(--side);border:0;border-top:1px solid var(--line2);color:var(--mute);font-size:12px}
   .search-dialog footer span:last-child{margin-left:auto}
-  .grades-wrap{width:100%;max-width:1056px;margin:0 auto;padding:22px 28px 36px;display:grid;gap:16px}
-  .grades-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  .course-inner{width:100%;max-width:1160px;margin:0 auto;padding:28px 36px;overflow:auto}
+  .grades-wrap{display:grid;gap:16px}
+  .grades-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   .grades-summary .panel{padding:16px 18px}
   .grades-summary .sub,.grades-table small{font-size:12px;color:var(--mute);display:block}
   .grades-count{font-size:28px;display:block;margin-top:4px} .grades-count .sub{display:inline;font-size:15px;font-weight:500}
@@ -1933,15 +2360,32 @@ const UI = (() => {
   .grades-table tr:not(.grade-feedback){border-bottom:1px solid var(--line2)}
   .grade-feedback td{padding-top:0} .grade-feedback td>div{padding:12px 16px;background:var(--bg);border-radius:10px}
   .grades-empty{border-style:dashed;border-color:var(--ctl)}
-  main.calendar-page{padding:22px 28px 28px}
-  .wrap.calendar-wrap{max-width:none;gap:16px}
-  .calendar-wrap .top h1{margin:0 8px 0 0;min-width:210px}
+  .calendar-wrap{gap:16px}
+  .assessment-strip .due:first-of-type{background:var(--warn-soft);border-radius:8px}
+  .assessment-strip .due{grid-template-columns:minmax(135px,auto) minmax(0,1fr) auto}
+  .assessment-strip .note a,.assessment-strip .empty a{color:var(--acc-ink);text-decoration:underline}
+  .feedback-item{border-top:1px solid var(--line2);padding:10px 0}
+  .feedback-item .feedback-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .feedback-item .sub .dot{margin-right:6px;width:8px;height:8px}
+  .feedback-item .link{min-height:40px}
+  .feedback-detail{background:var(--bg);border-radius:8px;padding:12px;margin-top:8px;overflow-wrap:anywhere}
+  .feedback-detail img{max-width:100%}
+  .visit-summary{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap}
+  .visit-summary>div{flex:1;display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+  .visit-summary a,.visit-summary summary{color:var(--acc-ink);text-decoration:underline}
+  .visit-summary details>div{display:grid;gap:6px;margin-top:6px}
+  .visit-summary .visit-link{min-height:40px;display:inline-flex;align-items:center}
+  .visit-summary summary{cursor:pointer;min-height:40px;align-content:center}
+  .calendar-wrap .page-head h1{margin-right:8px;min-width:210px}
+  .calendar-wrap [data-a=cal-month]{min-width:44px;justify-content:center}
   .cal-switch{display:flex;padding:3px;background:var(--line2);border-radius:10px}
   .cal-switch .btn{border:0;background:none}
   .cal-switch button[aria-pressed=true]{background:var(--card);box-shadow:0 1px 3px #16181d20}
   .cal-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:16px;align-items:start}
   .cal-grid{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
-  .cal-row{display:grid;grid-template-columns:52px repeat(7,minmax(0,1fr))}
+  .cal-grid{--week-width:52px;--day-heading:26px;--day-padding:6px;--range-track:28px}
+  .cal-row{display:grid;grid-template-columns:var(--week-width) repeat(7,minmax(0,1fr))}
+  .cal-week-row{position:relative}
   .cal-row+.cal-row{border-top:1px solid var(--line2)}
   .cal-week,.cal-weekdays{background:var(--side);color:var(--mute);font-size:12px;font-weight:600}
   .cal-weekdays span,.cal-week{padding:9px 8px} .cal-week{text-align:center}
@@ -1951,6 +2395,7 @@ const UI = (() => {
   .cal-day[aria-pressed=true]{background:var(--acc-soft);box-shadow:inset 0 0 0 2px var(--acc)}
   .cal-day:focus-visible{outline-offset:-3px}
   .cal-day-head{display:flex;align-items:center;justify-content:space-between;gap:4px;width:100%;font-size:13px;font-weight:600}
+  .cal-week-row .cal-day-head{min-height:var(--day-heading);margin-bottom:calc(var(--range-lanes) * var(--range-track))}
   .cal-day-head small,.cal-chip>span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .cal-chip b{display:block;overflow:hidden;text-overflow:ellipsis}
   .cal-chip.window,.cal-chip.announcement{font-size:11px}
@@ -1963,6 +2408,12 @@ const UI = (() => {
   .cal-chip .dot{width:7px;height:7px;border-radius:2px}
   .cal-chip.deadline{background:var(--warn-soft);background:color-mix(in srgb,var(--course-color,var(--warn)) 13%,white);border-color:transparent}
   .cal-chip.announcement{border-style:dashed}
+  .cal-ranges{position:absolute;pointer-events:none;inset:calc(var(--day-padding) + var(--day-heading) + 4px) 0 auto var(--week-width);
+    display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:var(--range-track)}
+  .cal-range{margin:0 6px 4px;min-width:0;color:var(--ink);font-weight:600}
+  .cal-range.window{background:var(--side)}
+  .cal-range.continues-left{margin-left:1px;border-top-left-radius:0;border-bottom-left-radius:0}
+  .cal-range.continues-right{margin-right:1px;border-top-right-radius:0;border-bottom-right-radius:0}
   .cal-aside{display:grid;gap:14px}
   .cal-aside .panel{padding:16px 18px} .cal-aside .note{margin:4px 0 0;padding:0;border:0}
   .cal-event,.cal-suggestion{display:flex;gap:10px;align-items:flex-start;margin-top:10px;padding-top:10px;border-top:1px solid var(--line2)}
@@ -1973,10 +2424,10 @@ const UI = (() => {
   .cal-filter{display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer}
   .cal-filter span{flex:1}.cal-filter input{width:17px;height:17px;margin:0}
   .cal-key{display:grid;gap:6px;margin-top:8px;padding-top:10px;border-top:1px solid var(--line2);font-size:12px;color:var(--mute)}
-  .cal-key span{display:flex;align-items:center;gap:8px}.cal-key i{width:22px;height:14px}
+  .cal-key span{display:flex;align-items:center;gap:8px}.cal-key i{width:22px;height:14px;border-color:var(--line)}
   .cal-agenda-row{display:grid;grid-template-columns:115px 1fr;gap:16px;padding:12px 0;border-bottom:1px solid var(--line2)}
   .cal-agenda .cal-event{border:0;padding:0;margin:0 0 8px}
-  .wrap.manage-wrap{max-width:1120px;gap:20px}
+  .manage-wrap{gap:20px}
   .manage-search{min-height:44px;width:min(280px,100%);border:1px solid var(--ctl);border-radius:9px;padding:8px 12px;font:inherit;background:var(--card)}
   .manage-group+.manage-group{margin-top:16px}
   .manage-group summary{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;list-style:none}
@@ -2002,11 +2453,12 @@ const UI = (() => {
   .manage-menu button{min-height:40px}.manage-menu .lbl{padding:7px 10px 3px;font-size:11px}
   .manage-menu button[aria-current=true]{background:var(--acc-soft);font-weight:600}
   .manage-list .manage-code{font-size:13px}
-  .wrap.settings-wrap{max-width:820px;gap:18px}
+  .settings-wrap{gap:18px}.settings-wrap>.panel{width:100%;max-width:820px}
   .settings-wrap .panel{display:grid;gap:12px;padding:18px 22px}
   .settings-wrap h2{font-size:16px}
   .settings-wrap p{margin:0}
   .settings-name{display:grid;gap:6px;max-width:450px}
+  .settings-name .row-gap{flex-wrap:nowrap}.settings-name input{min-width:0;flex:1}
   .settings-wrap input[type=text],.settings-wrap select{min-height:42px;padding:0 12px;border:1px solid var(--ctl);border-radius:9px;font:inherit;background:var(--card);color:var(--ink)}
   .settings-course{display:grid;grid-template-columns:minmax(145px,1fr) minmax(145px,220px) 74px 40px;gap:10px;align-items:center;
     min-height:52px;border-top:1px solid var(--line2)}
@@ -2014,7 +2466,7 @@ const UI = (() => {
   .settings-course label,.sync-option{display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer}
   .settings-course input,.sync-option input{width:17px;height:17px;accent-color:var(--acc);margin:0}
   .sync-option{padding:0 8px;border-radius:8px}
-  .sync-option:hover{background:var(--side)}.sync-option span{flex:1}
+  .sync-option:hover{background:var(--side)}.sync-option small{display:block}
   .settings-actions{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
   .settings-wrap .danger{border-color:var(--bad);color:var(--bad)}
   .settings-confirm{padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--side);display:grid;gap:8px}
@@ -2023,34 +2475,33 @@ const UI = (() => {
   .settings-shortcut-label{margin-bottom:4px;font-weight:500}
   @media(max-width:940px){.settings-course{grid-template-columns:minmax(130px,1fr) minmax(130px,1fr) 56px 40px}}
   @media(max-width:1120px){.manage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  @media(max-width:1120px){.cal-layout{grid-template-columns:minmax(0,1fr)}.cal-aside{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}}
+  @media(max-width:1280px){.cal-layout{grid-template-columns:minmax(0,1fr)}.cal-aside{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}}
   .crs{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border-radius:8px}
   .crs.on{background:var(--acc-soft)} .crs.on b{font-weight:600}
   .dot{width:10px;height:10px;border-radius:3px;flex:none;display:inline-block}
   .crs .t{flex:1;min-width:0;display:flex;flex-direction:column} .crs .t b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .crs .t small{font-size:12px;color:var(--mute)}
   .badge{font-size:12px;font-weight:600;color:var(--acc-ink);background:#DCEDEA;border-radius:999px;padding:1px 8px}
-  .foot{margin-top:auto;border-top:1px solid var(--line);padding:12px 6px 0;display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--mute)}
+  .foot{margin-top:auto;border-top:1px solid var(--line);padding:12px 10px 0;display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--mute)}
   .foot .row{display:flex;align-items:center;justify-content:space-between;gap:8px}
   .btn{min-height:40px;padding:0 14px;border:1px solid var(--ctl);border-radius:9px;background:#fff;cursor:pointer;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-  .btn:hover{color:inherit;background:#FBFAF7} .btn[disabled]{opacity:.5;cursor:default}
-  .btn.sm{min-height:34px;padding:0 10px;font-size:12px}
+  .btn:hover{color:inherit;background:#FBFAF7} .btn[disabled],.btn[aria-disabled=true]:not(.done){opacity:.5;cursor:default}
+  .btn.sm{min-height:40px;padding:0 10px;font-size:12px}
   .btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600} .btn.pri:hover{background:var(--acc-ink)}
   .btn.ghost{border-color:transparent;background:none;color:var(--acc-ink)}
   .btn.done{background:var(--ok-soft);border-color:var(--ok-soft);color:var(--ok)}
-  .link{color:var(--acc-ink);font-weight:500;border:0;background:none;cursor:pointer;min-height:36px;padding:0;display:inline-flex;align-items:center}
+  .link{color:var(--acc-ink);font-weight:500;border:0;background:none;cursor:pointer;min-height:40px;padding:0;display:inline-flex;align-items:center;gap:4px}
   .row-gap{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
   main{flex:1;min-width:0}
-  main.home{padding:28px 36px 48px}
-  .wrap{max-width:1160px;margin:0 auto;display:flex;flex-direction:column;gap:26px}
-  .top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
-  .top h1{margin:4px 0 0;font-size:28px;font-weight:600}
+  .page{max-width:1160px;margin:0 auto;padding:28px 36px;display:flex;flex-direction:column;gap:26px}
+  .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
+  .page-head h1{margin:4px 0 0;font-size:28px;font-weight:600}
   .sub{font-size:13px;color:var(--mute)} small.sub{font-size:12px}
   h2{margin:0;font-size:15px;font-weight:600}
-  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+  .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px;transition:border-color .12s}
   a.card:hover{border-color:var(--ctl);color:inherit}
-  .card .c{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mute)}
+  .card .c{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mute)}.card .c .course-label{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .card .m{font-weight:600;font-size:15px;line-height:1.3}
   .card .d{font-size:13px;color:var(--mute)}
   .card .cta{margin-top:auto;font-size:13px;color:var(--acc-ink);font-weight:500}
@@ -2094,7 +2545,7 @@ const UI = (() => {
   .search{display:flex;align-items:center;gap:8px;min-height:42px;padding:0 12px;border:1px solid var(--ctl);border-radius:9px;color:var(--mute)}
   .search:focus-within{box-shadow:0 0 0 2px var(--acc)} .search input{border:0;outline:0;flex:1;font:inherit;background:none;color:var(--ink)}
   .chips{display:flex;flex-wrap:wrap;gap:6px}
-  .chip-b{min-height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--ctl);background:#fff;font-size:12px;font-weight:500;cursor:pointer}
+  .chip-b{min-height:40px;padding:0 12px;border-radius:999px;border:1px solid var(--ctl);background:#fff;font-size:12px;font-weight:500;cursor:pointer}
   .chip-b.on{background:var(--ink);border-color:var(--ink);color:#fff}
   .tree{display:flex;flex-direction:column;gap:1px}
   .tr{display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 8px;border:0;border-radius:7px;background:none;cursor:pointer;text-align:left;width:100%}
@@ -2110,18 +2561,41 @@ const UI = (() => {
   .pv-box.text{align-items:stretch;justify-content:flex-start;text-align:left;overflow:auto} .pv-box pre{margin:0;font:12.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap}
   .csv{border-collapse:collapse;font-size:13px} .csv td,.csv th{border:1px solid var(--line2);padding:4px 8px;text-align:left;white-space:nowrap} .csv th{background:var(--side)}
   .dlbar{display:flex;align-items:center;gap:12px}
+  [hidden]{display:none!important}
+  .tree-pane[aria-label="Announcement list"]{padding-inline:12px}
+  .breadcrumb ol{display:flex;align-items:center;gap:6px;list-style:none;margin:0;padding:0}.breadcrumb li+li::before{content:'›';margin-right:6px}
+  .course-download{position:relative}.course-download summary{cursor:pointer}.course-download .menu{top:44px;left:auto;min-width:175px}
+  .pv-missing{margin:auto;max-width:420px;text-align:center}.pv-missing .row-gap{justify-content:center}
   .mod-list{display:flex;flex-direction:column;gap:2px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 16px}
   .reader .ann-html{max-width:720px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px 26px;font-size:15px;line-height:1.6;overflow-wrap:anywhere}
   .ann-html a{color:var(--acc-ink);text-decoration:underline} .ann-html img{max-width:100%;height:auto} .ann-html table{border-collapse:collapse} .ann-html td,.ann-html th{border:1px solid var(--line2);padding:4px 8px}
-  .due-wrap{max-width:1000px;width:100%;margin:0 auto;padding:22px 28px 40px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+  .attachment-panel{max-width:720px;margin-top:16px}
+  .attachment-panel h3{margin:0;font-size:15px}
+  .attachment-entry{border-top:1px solid var(--line2)}
+  .attachment-row{display:flex;align-items:center;gap:8px;padding:4px 0}
+  .attachment-row .file{flex:1;min-width:0;width:auto;margin:0;color:inherit;text-align:left}
+  .attachment-row .file[aria-pressed=true]{background:var(--acc-soft)}
+  .attachment-row .n{overflow-wrap:anywhere;white-space:normal}
+  .attachment-error a{color:var(--acc-ink);text-decoration:underline}
+  .attachment-preview{margin-top:12px;border-top:1px solid var(--line2);padding-top:12px;overflow-wrap:anywhere}
+  .attachment-preview img,.attachment-preview video{display:block;max-width:100%;max-height:65vh;margin-top:8px}
+  .attachment-preview iframe.pv-frame{height:65vh;min-height:280px;margin-top:8px}
+  .attachment-preview pre{white-space:pre-wrap}
+  .attachment-preview a{color:var(--acc-ink);text-decoration:underline}
+  .due-wrap{display:flex;flex-direction:column;gap:14px}
+  .due-group+.due-group{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+  .due-actions{display:grid;grid-template-columns:112px auto;align-items:center;justify-items:start;gap:8px}
   .due-row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:14px;align-items:center;min-height:60px;padding:8px 0;border-top:1px solid var(--line2)}
   .due-row:first-of-type{border-top:0}
   .date{text-align:center;line-height:1.1} .date span{display:block;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase} .date b{font-size:22px;font-weight:600}
-  details.panel summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
+  details.panel summary{cursor:pointer;min-height:40px;display:flex;align-items:center}
+  .page a:not(.card,.due,.file,.search-result),.cal-event a,.cal-suggestion a,.course-inner .panel>a,.settings-course>a,.attachment-preview a{display:inline-flex;align-items:center;min-height:40px}
+  .settings-course select{appearance:none;padding-right:28px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%235B616E'/%3E%3C/svg%3E") no-repeat right 8px center}
   `;
 
-  const S = { semKey: null, semOpen: false, open: new Set(), syncing: null, error: null, signedOut: false, vm: null, route: { view: 'home' } };
-  let side, main, timer = null, viewRevision = 0;
+  const S = { semKey: null, semOpen: false, shortcuts: true, open: new Set(), syncing: null, error: null, signedOut: false, vm: null, route: { view: 'home' } };
+  let side, main, live, headingRoute, timer = null, viewRevision = 0, renderRevision = 0;
+  let lastVisit = null, homeShownAt = null, dismissed = false;
   const pages = { calendar: CalendarView, courses: CoursesView, settings: SettingsView };
   const nav = [['home', 'Home'], ...Object.entries(pages).map(([key, page]) => [key, page.title])];
   let chordUntil = 0;
@@ -2197,9 +2671,28 @@ const UI = (() => {
     const newBy = {}; for (const f of newFiles) newBy[f.course.id] = (newBy[f.course.id] || 0) + 1;
 
     const calendarAdds = await Data.Prefs.get('calendarAdds', {});
+    const done = new Set(await Data.Prefs.get('doneItems', []));
+    const next = Core.nextAssessments([...(dl || []), ...Object.values(calendarAdds).filter((item) => byId[item.ou])],
+      today, { done, hidden });
+    const suggested = Core.findDatesInAnnouncements(allNews, week1, dl || []).filter((item) => !Object.hasOwn(calendarAdds, Core.calendarId(item))).length;
+    const seenFeedback = new Set(await Data.Prefs.get('seenFeedback', []));
+    const feedback = (dl || []).filter((item) => item.kind === 'assignment' && item.hasFeedback)
+      .map((item) => ({ ...item, key: Core.doneKey(item), course: byId[item.ou] })).reverse();
+    const counts = await Promise.all(visible.map(async (course) => {
+      const saved = await Data.Cache.getRec('updates:' + course.id);
+      const visibleCount = feedback.filter((item) => item.course.id === course.id).length;
+      return { course, count: Math.max(0, (saved?.v?.feedback || 0) - visibleCount) };
+    }));
+    const moreFeedback = counts.filter(({ count }) => count > 0);
+    const gradePairs = route.view === 'home' ? await Promise.all(visible.map(async (course) => {
+      const saved = await Data.Cache.getRec('grades:' + course.id);
+      return saved?.v?.available ? [[course.id, saved.v.rows]] : [];
+    })) : [];
+    const cachedGrades = Object.fromEntries(gradePairs.flat());
     return { today, week, week1, isCurrent, sems, semesters, curKey, sem: effective, visible, byId, allById, pinned, hidden, overrides,
       first: displayName || me?.value?.first || '', brightspaceName: me?.value?.first || '', displayName, noCoursesSaved: !c.value,
-      cards, deadlines: dl, groups: dl ? Core.groupDeadlines(dl, today) : null, allNews, calendarAdds,
+      cards, deadlines: dl, groups: dl ? Core.groupDeadlines(dl, today) : null, allNews, calendarAdds, next, suggested,
+      feedback, moreFeedback, seenFeedback, cachedGrades, newFileCount: newFiles.length,
       news: allNews.slice(0, 8), seen, newFiles: newFiles.sort((a, b) => (b.modified || '').localeCompare(a.modified || '')).slice(0, 8),
       unseenBy, newBy, syncedAt: c.at, loading: trees.some((t) => !t) };
   }
@@ -2212,31 +2705,32 @@ const UI = (() => {
     const count = (vm.deadlines || []).filter((d) => Core.intersectsDays(d, monday, Core.addDays(monday, 6))).length;
     return `<div class="brand"><span class="logo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><path d="M4 8h16v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M9 8V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg></span><span class="h">Satchel</span></div>
       <div class="sem">
-        <button data-a="sem" aria-haspopup="listbox" aria-expanded="${S.semOpen}"><span><span class="lbl" style="display:block;font-size:11px">Semester</span><b>${esc(s.label)}</b></span><span aria-hidden="true">▾</span></button>
-        ${S.semOpen ? `<div class="menu" role="listbox" aria-label="Semesters">${vm.semesters.filter((x) => x.courses.length || x.key === s.key).map((x) => `<button role="option" data-a="pick" data-k="${esc(x.key)}" aria-selected="${x.key === s.key}"><span>${esc(x.label)}</span><small style="color:var(--mute)">${x.courses.filter((course) => !vm.hidden.has(course.id)).length}</small></button>`).join('')}</div>` : ''}
+        <button data-a="sem" aria-expanded="${S.semOpen}" ${S.semOpen ? 'aria-controls="semester-options"' : ''}><span><span class="lbl" style="display:block;font-size:11px">Semester</span><b>${esc(s.label)}</b></span><span aria-hidden="true">▾</span></button>
+        ${S.semOpen ? `<ul class="menu" id="semester-options">${vm.semesters.filter((x) => x.courses.length || x.key === s.key).map((x) => `<li><button data-a="pick" data-k="${esc(x.key)}" ${x.key === s.key ? 'aria-current="true"' : ''}><span>${esc(x.label)}</span><small style="color:var(--mute)">${x.courses.filter((course) => !vm.hidden.has(course.id)).length}</small></button></li>`).join('')}</ul>` : ''}
       </div>
       <button class="btn side-search" data-a="search" aria-haspopup="dialog" aria-keyshortcuts="Control+K"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
-      <div class="navl primary">${nav.map(([view, label]) => {
+        <div class="navl primary">${nav.map(([view, label]) => {
         const active = S.route.view === view;
-        return `<a class="crs hov${active ? ' on' : ''}" href="#/${view === 'home' ? '' : view}" ${active ? 'aria-current="page"' : ''}><span class="t"><b>${label}</b></span>${view === 'calendar' && count ? `<span class="pill warn">${count} this week</span>` : ''}</a>`;
+        return `<a class="crs hov${active ? ' on' : ''}" href="#/${view === 'home' ? '' : view}" ${active ? 'aria-current="page"' : ''}><span class="t"><b>${label}</b></span>${view === 'calendar' && count ? `<span class="pill warn"><span aria-hidden="true">${count} this week</span><span class="sr-only">${count} due this week</span></span>` : ''}</a>`;
       }).join('')}</div>
       <div class="navl">
         <div class="lbl" style="padding:0 10px 6px">Courses · ${esc(s.short)}</div>
-        ${courses.map((c) => { const n = (vm.unseenBy[c.id] || 0) + (vm.newBy[c.id] || 0);
-          return `<a class="crs hov${curOu === c.id ? ' on' : ''}" href="#/course/${c.id}" ${curOu === c.id ? 'aria-current="page"' : ''}><span class="dot" style="background:${c.color}" aria-hidden="true"></span><span class="t"><b>${esc(c.name)}</b><small>${esc(c.code)}</small></span>${n ? `<span class="badge" aria-label="${n} new">${n}</span>` : ''}</a>`; }).join('')}
+        ${courses.map((c) => { const news = vm.unseenBy[c.id] || 0, files = vm.newBy[c.id] || 0;
+          const status = [news && `${news} new ${news === 1 ? 'announcement' : 'announcements'}`, files && `${files} new ${files === 1 ? 'file' : 'files'}`].filter(Boolean).join(', ');
+          return `<a class="crs hov${curOu === c.id ? ' on' : ''}" href="#/course/${c.id}" ${curOu === c.id ? 'aria-current="page"' : ''}><span class="dot" style="background:${c.color}" aria-hidden="true"></span><span class="t"><b>${esc(c.name)}</b><small>${esc(c.code)}</small></span>${status ? `<span class="badge" aria-hidden="true">${news + files}</span><span class="sr-only">${status}</span>` : ''}</a>`; }).join('')}
       </div>
       <div class="foot">
-        <div class="row"><span>${S.syncing ? `Syncing ${S.syncing.done} of ${S.syncing.total}…` : vm.syncedAt ? `Synced ${Kit.ago(vm.syncedAt)}` : ''}</span><button class="btn sm" data-a="refresh" ${S.syncing ? 'disabled' : ''}>Refresh</button></div>
-        <a href="/d2l/home" style="color:var(--acc-ink);font-weight:500">Open Brightspace ↗</a>
+        <div class="row"><span data-sync-text>${S.syncing ? 'Syncing…' : vm.syncedAt ? `Synced ${Kit.ago(vm.syncedAt)}` : ''}</span><button class="btn sm" data-a="refresh" aria-disabled="${!!S.syncing}">Refresh</button></div>
+        <a class="link" href="/d2l/home">Open in Brightspace ${Kit.outGlyph}</a>
       </div>`;
   }
 
   // ---------- home ----------
   function weekCards(vm) {
-    return `<section aria-labelledby="tw"><div class="ph" style="margin-bottom:6px"><h2 id="tw">${vm.isCurrent && vm.week ? `Week ${vm.week} in your courses` : 'Your courses'}</h2></div>
+    return `<section aria-labelledby="tw"><div class="ph" style="margin-bottom:6px"><h2 id="tw">${vm.isCurrent && vm.week ? (vm.cards.some((card) => card.kind === 'recent') ? 'This week' : `Week ${vm.week} in your courses`) : 'Your courses'}</h2></div>
       <div class="cards">${vm.cards.map((k) => {
-        const c = k.course, head = `<span class="c"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span>${esc(c.code)} · ${esc(c.name)}</span>`;
-        if (k.kind === 'loading') return `<div class="card">${head}<div class="skel" style="height:48px"></div></div>`;
+        const c = k.course, head = `<span class="c"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span><span class="course-label">${esc(c.code)} · ${esc(c.name)}</span></span>`;
+        if (k.kind === 'loading') return `<div class="card" aria-busy="true">${head}<div class="skel" style="height:48px"></div></div>`;
         if (k.kind === 'week') return `<a class="card" href="#/course/${c.id}/content/m:${k.mod.id}">${head}<span class="m">${esc(Kit.cleanTitle(k.mod.title))}</span>
           <span class="d">${esc(Kit.range(k.mod.start, k.mod.end))}${k.files ? ` · ${k.files} file${k.files > 1 ? 's' : ''}` : ''}</span><span class="cta">Open week →</span></a>`;
         if (k.kind === 'gap') return `<a class="card" href="#/course/${c.id}">${head}<span class="m">No Week ${vm.week} module</span>
@@ -2253,11 +2747,11 @@ const UI = (() => {
     const status = d.kind === 'assignment' && d.statusKnown ? (d.submitted ? `<span class="chip ok">Submitted ✓</span>` : `<span class="chip warn">Not submitted</span>`) : `<span class="sub">${esc(Core.relDays(vm.today, d.day))}</span>`;
     return `<a class="due hov" href="${esc(Kit.safeHref(d.href))}" target="_blank" rel="noopener">
       <span class="w" style="color:${d.day <= Core.addDays(vm.today, 3) ? 'var(--warn)' : 'var(--ink)'}">${esc(Core.fmtDay(d.day))}<br><span style="font-weight:500;color:var(--mute)">${esc(when)}</span></span>
-      <span style="min-width:0"><span class="tt">${esc(d.title)}</span><span class="mt"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span>${esc(c.name)} · ${esc(what)}</span></span>${status}</a>`;
+      <span style="min-width:0"><span class="tt">${esc(d.title)}</span><span class="mt"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span>${esc(c.name)} · ${esc(what)}</span></span>${status}${Kit.blankNote}</a>`;
   }
 
   function duePanel(vm) {
-    if (!vm.groups) return `<section class="panel" aria-labelledby="due"><div class="ph"><h2 id="due">Due in the next 14 days</h2></div><div class="skel"></div></section>`;
+    if (!vm.groups) return `<section class="panel" aria-labelledby="due" aria-busy="true"><div class="ph"><h2 id="due">Due in the next 14 days</h2></div><div class="skel"></div></section>`;
     const g = vm.groups, block = (label, items, color) => items.length ? `<div class="grp"><div class="lbl" style="color:${color || 'var(--mute)'}">${label}</div>${items.map((d) => dueRow(vm, d)).join('')}</div>` : '';
     const body = block('Past due date · not submitted', g.past, 'var(--bad)') + block('This week', g.week, 'var(--warn)') + block('Next 14 days', g.soon);
     const shown = g.past.length + g.week.length + g.soon.length;
@@ -2274,7 +2768,7 @@ const UI = (() => {
         return `<button class="ann hov" data-a="news" data-id="${n.id}" aria-expanded="${open}"><span class="u" role="img" aria-label="${unseen ? 'Unread' : 'Seen'}" style="background:${unseen ? 'var(--acc)' : 'var(--ctl)'}"></span>
           <span style="min-width:0;flex:1"><span style="display:block;font-weight:${unseen ? 600 : 500}">${esc(n.title)}</span>${open ? '' : `<span class="pv">${esc(n.text.slice(0, 220))}</span>`}
           <span class="meta">${esc(c.name || '')} · ${esc(Core.relDays(vm.today, Core.dayKey(n.at)).replace(/^in /, ''))}</span></span></button>
-          ${open ? `<div class="ann-body">${esc(n.text.slice(0, 1200))}${n.text.length > 1200 ? '…' : ''}<div style="margin-top:8px"><a href="#/course/${n.ou}/news/${n.id}" style="color:var(--acc-ink);font-weight:500">Read in full →</a></div></div>` : ''}`; }).join('')
+          ${open ? `<div class="ann-body">${esc(n.text.slice(0, 1200))}${n.text.length > 1200 ? '…' : ''}<div style="margin-top:8px"><a class="link" href="#/course/${n.ou}/news/${n.id}" aria-label="Read ${esc(n.title)} in full">Read in full <span aria-hidden="true">→</span></a></div></div>` : ''}`; }).join('')
         : `<p class="empty">No announcements this semester.</p>`}</section>`;
   }
 
@@ -2284,40 +2778,182 @@ const UI = (() => {
         : `<p class="empty">Nothing new. Files added to your courses from now on will show up here.</p>`}</section>`;
   }
 
+  function feedbackPanel(vm) {
+    if (!vm.feedback.length && !vm.moreFeedback.length) return '';
+    const rows = vm.feedback.map((item, i) => {
+      const open = S.open.has('feedback:' + item.key);
+      const detail = item.feedbackHtml || item.feedbackText;
+      return `<div class="feedback-item"><div class="feedback-row"><div><strong>${esc(item.title)}</strong>
+        ${!vm.seenFeedback.has(item.key) ? ' <span class="pill ok">New</span>' : ''}
+        <div class="sub"><span class="dot" aria-hidden="true" style="background:${item.course.color}"></span>${esc(item.course.name)}${item.score != null ? ' · Score ' + esc(item.score) : ''}</div>
+        </div><button type="button" class="btn" data-a="feedback" data-i="${i}" aria-expanded="${open}" aria-controls="feedback-detail-${i}">Read</button></div>
+        <a class="link" href="${esc(Kit.safeHref(item.href))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a>
+        <div class="feedback-detail" id="feedback-detail-${i}" ${open ? '' : 'hidden'}>
+        ${open && detail ? `<div data-feedback-body="${i}"></div>` : '<p class="sub">No written feedback is available here.</p>'}</div></div>`;
+    }).join('');
+    const more = vm.moreFeedback.map(({ course, count }) => `<div class="feedback-item"><div class="feedback-row">
+      <span class="sub"><span class="dot" aria-hidden="true" style="background:${course.color}"></span>${esc(course.name)}</span>
+      <a class="link" href="${esc(Kit.safeHref(course.homeUrl))}" target="_blank" rel="noopener">${count} more in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>`).join('');
+    return `<section class="panel" aria-labelledby="feedback"><div class="ph"><h2 id="feedback">Feedback</h2></div>
+      ${rows}${more}<p class="note">Brightspace still counts feedback as unread until you open it there.</p></section>`;
+  }
+
   function home(vm) {
     const hr = Number(new Intl.DateTimeFormat('en-GB', { timeZone: Core.TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
     const greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
     const dateLine = new Intl.DateTimeFormat('en-GB', { timeZone: Core.TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
-    return `<div class="wrap">
+    return `<div class="page">
       ${S.signedOut ? `<div class="banner" role="alert"><b>You've been signed out of Brightspace.</b><span style="flex:1">Sign in on the usual NYP page, then come back.</span><a class="btn" href="/d2l/home">Sign in</a></div>` : ''}
       ${S.error ? `<div class="banner" role="status"><span style="flex:1">${esc(S.error)}</span><button class="btn sm" data-a="refresh">Retry</button></div>` : ''}
-      <header class="top"><div><div class="sub">${esc(dateLine)}${vm.week && vm.week > 0 ? ` · Week ${vm.week} of ${esc(vm.sem.short)}` : vm.isCurrent ? '' : ` · ${esc(vm.sem.label)}`}</div>
-        <h1 class="h">${esc(greet)}${vm.first ? `, ${esc(vm.first)}` : ''}</h1></div></header>
+      ${Kit.pageHead(dateLine + (vm.week > 0 ? ` · Week ${vm.week} of ${vm.sem.short}` : vm.isCurrent ? '' : ` · ${vm.sem.label}`), greet + (vm.first ? `, ${vm.first}` : ''))}
+      ${visitSummary(vm)}
       ${vm.noCoursesSaved ? '<section class="panel"><h2>No courses saved yet</h2><p class="sub">Use Refresh to read your courses from Brightspace.</p><button class="btn pri" data-a="refresh">Refresh</button></section>' : ''}
-      ${S.syncing && vm.loading ? `<div class="panel"><div class="ph"><h2>Getting your courses ready</h2><span class="sub">${S.syncing.done} of ${S.syncing.total}</span></div><div class="bar"><i style="width:${Math.round(100 * S.syncing.done / S.syncing.total)}%"></i></div><p class="note">This first sync reads every course once. After that, Satchel opens instantly and refreshes in the background.</p></div>` : ''}
+      ${S.syncing && vm.loading ? `<div class="panel" data-sync-panel><div class="ph"><h2>Getting your courses ready</h2><span class="sub" data-sync-count></span></div>${Kit.progressBar('Course sync')}<p class="note">This first sync reads every course once. After that, Satchel opens instantly and refreshes in the background.</p></div>` : ''}
+      ${assessmentStrip(vm)}
       ${weekCards(vm)}
-      <div class="grid"><div>${duePanel(vm)}</div><div style="display:flex;flex-direction:column;gap:24px">${newsPanel(vm)}${filesPanel(vm)}</div></div>
+      <div class="grid"><div>${duePanel(vm)}</div><div style="display:flex;flex-direction:column;gap:24px">${newsPanel(vm)}${feedbackPanel(vm)}${filesPanel(vm)}</div></div>
     </div>`;
   }
 
+  function visitSummary(vm) {
+    if (!lastVisit || dismissed) return '';
+    const feedbackCount = vm.feedback.filter((item) => !vm.seenFeedback.has(item.key)).length +
+      vm.moreFeedback.reduce((total, item) => total + item.count, 0);
+    const changes = Core.sinceLastVisit(lastVisit, {
+      news: vm.allNews, newFileCount: vm.newFileCount, deadlines: vm.deadlines, grades: vm.cachedGrades, feedbackCount,
+    });
+    if (!changes) return '';
+    const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's');
+    const jump = (target, label) => `<a class="visit-link" href="#${target}" data-a="visit-jump" data-k="${target}">${label}</a>`;
+    const gradeLink = ({ ou, count: released }, label) => `<a class="visit-link" href="#/course/${encodeURIComponent(ou)}/grades">${esc(label || vm.byId[ou].name + ' · ' + count(released, 'grade'))}</a>`;
+    const links = [
+      changes.announcements && jump('ann', count(changes.announcements, 'announcement')),
+      changes.files && jump('nf', count(changes.files, 'file')),
+      changes.deadlines && `<a class="visit-link" href="#/calendar">${count(changes.deadlines, 'new deadline')}</a>`,
+      changes.grades === 1 || changes.gradeCourses.length === 1 ? gradeLink(changes.gradeCourses[0], count(changes.grades, 'grade')) :
+        changes.grades && `<details><summary>${count(changes.grades, 'grade')}</summary><div>${changes.gradeCourses.map((entry) => gradeLink(entry)).join('')}</div></details>`,
+      changes.feedback && jump('feedback', count(changes.feedback, 'feedback item')),
+    ].filter(Boolean);
+    if (!links.length) return '';
+    const day = Core.fmtDay(Core.dayKey(lastVisit.at)), time = Core.timeSGT(lastVisit.at);
+    return `<section class="panel visit-summary" aria-label="Since you were last here"><div><strong>Since ${esc(day)}, ${esc(time)}:</strong>
+      ${links.join('<span aria-hidden="true">·</span>')}${S.syncing ? '<span class="sub">Checking for more…</span>' : ''}</div>
+      <button class="btn" data-a="visit-dismiss">Dismiss</button></section>`;
+  }
+
+  async function saveVisit(vm = S.vm) {
+    if (!vm || vm.noCoursesSaved || !vm.deadlines) return;
+    const at = Date.now();
+    const baseline = lastVisit;
+    const visible = vm.sems.flatMap((semester) => semester.courses).filter((course) => !vm.hidden.has(course.id));
+    const [deadlineRecords, gradeRecords] = await Promise.all([
+      Promise.all(vm.sems.filter((semester) => semester.key !== vm.sem.key).map((semester) => Data.Cache.getRec(Data.deadlineKey(semester)))),
+      Promise.all(visible.filter((course) => !vm.byId[course.id]).map(async (course) => {
+        const saved = await Data.Cache.getRec('grades:' + course.id);
+        return saved?.v?.available ? [[course.id, saved.v.rows.map((row) => String(row.id))]] : [];
+      })),
+    ]);
+    if (lastVisit !== baseline) return;
+    const oldDeadlines = (baseline?.deadlineIds || []).filter((id) => !vm.visible.some((course) => id.startsWith(course.id + '|')));
+    const saved = deadlineRecords.flatMap((record) => record?.v || []).filter((item) => !vm.hidden.has(Number(item.ou)));
+    const displayedGrades = Object.fromEntries(Object.entries(vm.cachedGrades).map(([ou, rows]) => [ou, rows.map((row) => String(row.id))]));
+    lastVisit = { at, deadlineIds: [...new Set([...oldDeadlines, ...[...vm.deadlines, ...saved].map(Core.calendarId)])], gradeIds: {
+      ...baseline?.gradeIds, ...Object.fromEntries(gradeRecords.flat()), ...displayedGrades,
+    } };
+    await Data.Prefs.set('lastVisit', lastVisit);
+  }
+
+  function leaveHome() {
+    if (homeShownAt !== null && Date.now() - homeShownAt >= 5000 && !dismissed) saveVisit();
+    homeShownAt = null;
+    dismissed = false;
+  }
+
+  function assessmentStrip(vm) {
+    const items = vm.next.map((item) => {
+      const course = vm.byId[item.ou], announcement = item.sourceNewsId != null;
+      const href = announcement ? `#/course/${course.id}/news/${encodeURIComponent(item.sourceNewsId)}` : Kit.safeHref(item.href);
+      return `<a class="due hov" href="${esc(href === '#' ? '#/course/' + course.id + '/due' : href)}" ${!announcement && href !== '#' ? 'target="_blank" rel="noopener"' : ''}>
+        <span class="w">${esc(item.when)}</span><span><span class="tt">${esc(item.title)}</span><span class="mt">
+        <span class="dot" style="background:${course.color}" aria-hidden="true"></span>${esc(course.code)}</span></span>
+        <span class="sub">${announcement ? 'From announcement' : 'Brightspace'}</span>${!announcement && href !== '#' ? Kit.blankNote : ''}</a>`;
+    }).join('');
+    const dates = vm.suggested ? `<p class="note">${vm.suggested} ${vm.suggested === 1 ? 'date' : 'dates'} found in announcements · <a href="#/calendar">Review on Calendar →</a></p>` : '';
+    return `<section class="panel assessment-strip" aria-labelledby="assessments"><div class="ph"><h2 id="assessments">Next assessment</h2></div>
+      ${items || '<p class="empty">Nothing dated yet.</p>'}${dates}</section>`;
+  }
+
   // ---------- render ----------
-  const ctx = { get route() { return S.route; }, navigate, refresh: () => later() };
+  function focusHeading() {
+    const target = main.querySelector('h1') || main;
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+  }
+
+  function preserveFocus(region, update, fallback = focusHeading) {
+    const before = document.activeElement;
+    const inside = before !== region && region.contains(before);
+    const { a, id, k, i } = before.dataset;
+    const href = before.getAttribute('href');
+    const selection = before.selectionStart == null ? null : [before.selectionStart, before.selectionEnd, before.selectionDirection];
+    const r = update();
+    if (!inside || before.isConnected || document.activeElement !== document.body) return r;
+    const candidates = region.querySelectorAll('[data-a], [id], a[href], [data-sem], [tabindex]');
+    const match = [...candidates].find((node) => {
+      if (before.id) return node.id === before.id;
+      if (a) return node.dataset.a === a && node.dataset.id === id && node.dataset.k === k &&
+        (id || k || node.dataset.i === i) && node.tagName === before.tagName && node.getAttribute('name') === before.getAttribute('name') &&
+        (!before.matches('input[type=radio]') || node.value === before.value);
+      return href && href === node.getAttribute('href');
+    });
+    if (match && !match.disabled && match.getClientRects().length) {
+      match.focus({ preventScroll: true });
+      if (selection && match.selectionStart != null) match.setSelectionRange(...selection);
+    } else fallback(before);
+    return r;
+  }
+
+  const announce = (message) => { live.textContent = message; };
+  function paintSync() {
+    if (!S.syncing) return;
+    const { done, total } = S.syncing;
+    const text = total ? `${done} of ${total}` : 'Syncing…';
+    const footer = side.querySelector('[data-sync-text]');
+    if (footer) footer.textContent = total ? 'Syncing ' + text : text;
+    const progressPanel = main.querySelector('[data-sync-panel]');
+    if (progressPanel) {
+      progressPanel.querySelector('[data-sync-count]').textContent = text;
+      Kit.updateProgress(progressPanel.querySelector('.bar'), done, total);
+    }
+  }
+
+  const ctx = { get route() { return S.route; }, navigate, refresh: () => later(), preserveFocus, announce };
   async function render() {
     const vm = S.vm; if (!vm) return;
-    const route = S.route;
-    side.innerHTML = sidebar(vm);
+    const route = S.route, revision = ++renderRevision;
+    preserveFocus(side, () => { side.innerHTML = sidebar(vm); }, (before) =>
+      side.querySelector(before.closest('.sem') ? '[data-a=sem]' : '[aria-current=page]')?.focus());
     if (S.route.view === 'course') {
       if (main.className !== 'course') { main.className = 'course'; main.innerHTML = ''; CourseView.state.key = null; }
       await CourseView.render(main, vm, ctx);
       if (route === S.route) document.title = `${(vm.allById[route.ou] || {}).name || 'Course'} · Satchel`;
     } else if (S.route.view === 'home') {
-      main.className = 'home'; main.innerHTML = home(vm); document.title = 'Satchel';
+      homeShownAt ??= Date.now();
+      main.className = 'home'; preserveFocus(main, () => { main.innerHTML = home(vm); }); document.title = 'Satchel';
+      for (const box of main.querySelectorAll('[data-feedback-body]')) {
+        const feedback = vm.feedback[Number(box.dataset.feedbackBody)];
+        if (feedback.feedbackHtml) Kit.sanitizeInto(box, feedback.feedbackHtml);
+        else box.textContent = feedback.feedbackText;
+      }
     } else {
       const page = pages[S.route.view];
       main.className = S.route.view === 'calendar' ? 'calendar-page' : 'home';
-      main.innerHTML = page.render(vm, { syncing: S.syncing, synced: S.fullSync, error: S.error });
+      preserveFocus(main, () => { main.innerHTML = page.render(vm, { syncing: S.syncing, synced: S.fullSync, error: S.error, shortcuts: S.shortcuts }); });
       document.title = `${page.title} · Satchel`;
     }
+    if (revision !== renderRevision || route !== S.route) return;
+    paintSync();
+    if (headingRoute === route) { headingRoute = null; focusHeading(); }
   }
 
   async function refreshView() {
@@ -2337,19 +2973,24 @@ const UI = (() => {
   function later() { clearTimeout(timer); timer = setTimeout(refreshView, 80); }
 
   async function onRoute() {
-    const prev = S.route; S.route = parseRoute(); S.semOpen = false;
+    const prev = S.route, next = parseRoute(); S.route = next; S.semOpen = false;
+    const searchWasOpen = Search.opened;
+    if (searchWasOpen) Search.close(false);
+    if (prev.tab === 'news' && (S.route.tab !== 'news' || prev.ou !== S.route.ou || prev.sel !== S.route.sel)) AnnouncementAttachments.leave();
+    if (prev.view === 'home' && S.route.view !== 'home') leaveHome();
     const newVisit = prev.view !== S.route.view || prev.ou !== S.route.ou || prev.tab !== S.route.tab;
+    if (newVisit || searchWasOpen || headingRoute === prev) headingRoute = next;
     if (newVisit) Data.beginVisit();
     if (prev.view !== S.route.view) { CoursesView.leave(); SettingsView.leave(); }
     if (prev.view === 'course' && S.route.view !== 'course') CourseView.leave();
     const needVM = S.route.view === 'course' && S.vm && !S.vm.byId[S.route.ou];
     if (needVM || !S.vm || newVisit) await refreshView(); else await render();
-    if (S.route.view !== prev.view || S.route.ou !== prev.ou) { main.scrollTop = 0; window.scrollTo(0, 0); }
+    if (S.route === next && (next.view !== prev.view || next.ou !== prev.ou)) { main.scrollTop = 0; window.scrollTo(0, 0); }
   }
 
   async function sync(force, all = false, clear = false) {
     if (S.syncing || (!force && Data.policy === 'manual')) return;
-    S.syncing = { done: 0, total: 0 }; render();
+    S.syncing = { done: 0, total: 0 }; await render(); announce('Syncing courses.');
     const start = performance.now();
     let failure = null;
     try {
@@ -2361,7 +3002,8 @@ const UI = (() => {
       let done = 0;
       const total = count + lists.length;
       S.syncing = { done, total };
-      const onProgress = (progress) => { if (progress.error) failure = 'Some course data could not be refreshed.'; S.syncing = { done: ++done, total }; later(); };
+      paintSync();
+      const onProgress = (progress) => { if (progress.error) failure = 'Some course data could not be refreshed.'; S.syncing = { done: ++done, total }; paintSync(); };
       const options = { force, onProgress };
       const grade = S.route.view === 'course' && force ? Data.grades(S.route.ou, { force }).catch(() => null) : null;
       await Promise.all([...lists.map((sem) => Data.syncSemester(sem, options)), grade]);
@@ -2372,7 +3014,29 @@ const UI = (() => {
       S.syncing = null;
       await refreshView();
       if (failure) { S.error = failure; await render(); }
+      announce(failure || `Synced ${S.fullSync.count} ${S.fullSync.count === 1 ? 'course' : 'courses'}.`);
     }
+  }
+
+  function closeSemester(focus = false) {
+    S.semOpen = false;
+    side.querySelector('#semester-options')?.remove();
+    const button = side.querySelector('[data-a=sem]');
+    button?.setAttribute('aria-expanded', 'false');
+    button?.removeAttribute('aria-controls');
+    if (focus) button?.focus();
+  }
+
+  function semesterKeys(e) {
+    if (!S.semOpen || !e.target.closest('.sem')) return false;
+    if (e.key === 'Escape') { e.preventDefault(); closeSemester(true); return true; }
+    const offset = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!offset) return false;
+    const items = [...side.querySelectorAll('[data-a=pick]')];
+    const index = items.indexOf(e.target);
+    e.preventDefault();
+    items[index === -1 ? 0 : (index + offset + items.length) % items.length]?.focus();
+    return true;
   }
 
   async function onClick(e) {
@@ -2387,28 +3051,53 @@ const UI = (() => {
     }
     if (a.startsWith('settings-') && S.route.view === 'settings') {
       await SettingsView.onClick(el, main, { render, refreshView, sync, reset: () => {
-        S.semKey = null; S.open.clear(); CalendarView.reset(); CourseView.leave();
+        S.semKey = null; S.open.clear(); S.shortcuts = true; lastVisit = null; dismissed = false; CalendarView.reset(); CourseView.leave();
       } });
       return;
     }
     if (S.route.view === 'calendar' && a.startsWith('cal-')) {
-      const target = [a, el.dataset.k];
-      await CalendarView.onClick(el, S.vm, async (reload = true) => {
-        if (reload) await refreshView(); else await render();
-        if (S.route.view === 'calendar') Array.from(main.querySelectorAll('[data-a]')).find((node) =>
-          node.dataset.a === target[0] && node.dataset.k === target[1])?.focus();
-      });
+      await CalendarView.onClick(el, S.vm, (reload = true) => reload ? refreshView() : render(), announce);
       return;
     }
-    if (a === 'sem') { S.semOpen = !S.semOpen; side.innerHTML = sidebar(S.vm); }
+    if (a === 'sem') {
+      if (S.semOpen) closeSemester(true);
+      else {
+        S.semOpen = true;
+        preserveFocus(side, () => { side.innerHTML = sidebar(S.vm); });
+        side.querySelector('[data-a=pick][aria-current]')?.focus();
+      }
+    }
     else if (a === 'search') Search.open(el, S.vm, S.route, navigate);
     else if (a === 'pick') {
       Data.beginVisit();
-      S.semKey = el.dataset.k; S.semOpen = false; S.open.clear();
+      S.semKey = el.dataset.k; closeSemester(true); S.open.clear();
       if (S.route.view === 'course') location.hash = '#/'; else await refreshView();
       sync(false);
     }
     else if (a === 'refresh') sync(true);
+    else if (a === 'visit-dismiss') {
+      dismissed = true;
+      await saveVisit();
+      await render();
+    } else if (a === 'visit-jump') {
+      e.preventDefault();
+      const title = document.getElementById(el.dataset.k);
+      if (title) { title.tabIndex = -1; title.focus(); title.scrollIntoView({ block: 'start' }); }
+    }
+    else if (a === 'feedback') {
+      const item = S.vm.feedback[Number(el.dataset.i)];
+      if (!item) return;
+      const key = 'feedback:' + item.key;
+      if (S.open.has(key)) S.open.delete(key);
+      else {
+        S.open.add(key);
+        S.vm.seenFeedback.add(item.key);
+        const seen = new Set(await Data.Prefs.get('seenFeedback', []));
+        seen.add(item.key);
+        await Data.Prefs.set('seenFeedback', [...seen]);
+      }
+      await render();
+    }
     else if (a === 'news') {
       const id = Number(el.dataset.id), k = 'n' + id;
       S.open.has(k) ? S.open.delete(k) : S.open.add(k);
@@ -2426,9 +3115,19 @@ const UI = (() => {
 
   async function mount(el) {
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-    el.innerHTML = `<div class="app"><nav class="side" aria-label="Satchel"></nav><main class="home"><div class="wrap"><div class="skel"></div><div class="skel"></div></div></main></div>`;
+    el.innerHTML = `<a class="btn pri skip-link" href="#satchel-main">Skip to content</a><div class="sr-only" data-live role="status" aria-live="polite"></div><div class="app"><nav class="side" aria-label="Satchel"></nav><main id="satchel-main" class="home" tabindex="-1"><div class="page" aria-busy="true"><div class="skel"></div><div class="skel"></div></div></main></div>`;
     side = el.querySelector('.side'); main = el.querySelector('main');
+    live = el.querySelector('[data-live]');
+    el.querySelector('.skip-link').addEventListener('click', (e) => {
+      e.preventDefault(); focusHeading(); document.activeElement.scrollIntoView({ block: 'nearest' });
+    });
     Search.mount(el);
+    el.addEventListener('pointerdown', (e) => {
+      if (S.semOpen && !e.target.closest('.sem')) closeSemester(!!document.activeElement.closest('.sem'));
+    });
+    side.addEventListener('focusout', (e) => {
+      if (S.semOpen && e.target.closest('.sem') && e.relatedTarget && !e.relatedTarget.closest('.sem')) closeSemester();
+    });
     el.addEventListener('click', onClick);
     el.addEventListener('input', (e) => {
       if (S.route.view === 'courses') CoursesView.onInput(e, S.vm, main);
@@ -2440,6 +3139,10 @@ const UI = (() => {
       if (S.route.view !== 'settings') return;
       if (e.target.dataset.a?.startsWith('manage-')) {
         await CoursesView.onClick(e.target, S.vm, main, refreshView, render);
+      } else if (e.target.dataset.a === 'settings-shortcuts') {
+        S.shortcuts = e.target.checked;
+        chordUntil = 0;
+        await Data.Prefs.set('singleKeyShortcuts', S.shortcuts);
       } else await SettingsView.onChange(e.target, refreshView);
     });
     el.addEventListener('submit', (e) => SettingsView.onSubmit(e, refreshView));
@@ -2447,25 +3150,29 @@ const UI = (() => {
       if (Search.opened) { Search.onKey(e); return; }
       if (S.route.view === 'settings' && SettingsView.onKey(e, main, render)) return;
       if (CoursesView.onKey(e, main, render)) return;
-      if (e.key === 'Escape' && S.semOpen) { S.semOpen = false; side.innerHTML = sidebar(S.vm); return; }
+      if (semesterKeys(e)) return;
+      if (S.route.view === 'calendar' && CalendarView.onKey(e, (focus) => render().then(focus), announce)) return;
       const typing = e.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])');
       const key = e.key.toLowerCase();
       if (!e.isComposing && !e.altKey && !e.shiftKey && ((key === 'k' && (e.ctrlKey || e.metaKey)) ||
-        (key === '/' && !typing && !e.ctrlKey && !e.metaKey && S.route.view !== 'course'))) {
+        (S.shortcuts && key === '/' && !typing && !e.ctrlKey && !e.metaKey && S.route.view !== 'course'))) {
         e.preventDefault(); chordUntil = 0; Search.open(document.activeElement, S.vm, S.route, navigate); return;
       }
-      if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.isComposing && !e.repeat) {
+      if (S.shortcuts && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.isComposing && !e.repeat) {
         if (chordUntil > Date.now() && (key === 'h' || key === 'c')) {
           chordUntil = 0; e.preventDefault(); navigate(key === 'h' ? '#/' : '#/calendar'); return;
         }
         chordUntil = key === 'g' ? Date.now() + 1000 : 0;
       } else chordUntil = 0;
-      if (S.route.view === 'course' && (!typing || key === 'escape')) CourseView.onKey(e);
+      if (S.route.view === 'course' && (!typing || key === 'escape') && (key !== '/' || S.shortcuts && !e.ctrlKey && !e.metaKey && !e.altKey)) CourseView.onKey(e);
     });
     window.addEventListener('hashchange', onRoute);
+    window.addEventListener('pagehide', () => { if (S.route.view === 'home') leaveHome(); });
     window.addEventListener('satchel:update', (e) => { if (!S.syncing && !String(e.detail && e.detail.key).startsWith('pref:')) later(); });
     window.addEventListener('satchel:signedout', () => { S.signedOut = true; render(); });
     S.route = parseRoute();
+    lastVisit = await Data.Prefs.get('lastVisit', null);
+    S.shortcuts = await Data.Prefs.get('singleKeyShortcuts', true);
     Data.setPolicy(await Data.Prefs.get('syncFrequency', 'stale'));
     await refreshView();
     if (S.vm && !S.vm.noCoursesSaved && Data.policy !== 'manual') {

@@ -13,7 +13,7 @@ const Search = (() => {
     dialog.setAttribute('aria-label', 'Search');
     dialog.innerHTML = `<div class="search-top">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input type="search" role="combobox" aria-label="Search saved course data" placeholder="Search course data" aria-autocomplete="list" aria-controls="search-results" aria-expanded="true" autocomplete="off" autofocus>
+      <input type="search" role="combobox" aria-label="Search saved course data" placeholder="Search course data" aria-autocomplete="list" aria-controls="search-results" aria-expanded="false" autocomplete="off" autofocus>
       <button class="btn ghost" type="button" data-search="close" aria-label="Close search"><kbd>Esc</kbd></button></div>
       <div class="search-scopes"><div role="group" aria-label="Search scope"></div><span role="status"></span></div>
       <div id="search-results" role="listbox" aria-label="Results"></div><div class="search-load"></div>
@@ -26,7 +26,7 @@ const Search = (() => {
     input.addEventListener('input', () => repaint());
     dialog.addEventListener('click', onClick);
     dialog.addEventListener('close', () => {
-      if (!dialog.open) (invoker?.isConnected ? invoker : root.querySelector('[data-a=search]'))?.focus();
+      if (!dialog.open && invoker) (invoker.isConnected ? invoker : root.querySelector('[data-a=search]'))?.focus();
     });
     root.append(dialog);
   }
@@ -69,13 +69,19 @@ const Search = (() => {
           add('deadline', d.title, [q?.title, q?.text].filter(Boolean).join(' '), course + '/due', d.href,
             { detail: d.day ? Core.fmtDay(d.day) + ' · ' + Core.timeSGT(d.at) : '' });
         }
-        for (const n of news?.v || []) add('news', n.title, n.text, course + '/news/' + encodeURIComponent(n.id), n.href);
+        for (const n of news?.v || []) {
+          const destination = course + '/news/' + encodeURIComponent(n.id);
+          add('news', n.title, n.text, destination, n.href);
+          for (const file of n.files || []) {
+            if (file.name) add('news', file.name, '', destination, n.href, { detail: 'Attachment · ' + n.title });
+          }
+        }
         for (const q of quizzes?.v || []) {
           if (!quizKeys.has(String(q.id))) add('quiz', q.title, q.text, course, q.href);
         }
         for (const entry of Core.flatten(tree?.v || [])) {
           const module = entry.kind === 'module';
-          add(entry.kind, entry.title, entry.path.join(' '), course + '/content/' + (module ? 'm:' : 'f:') + entry.id,
+          add(entry.kind, module ? Kit.cleanTitle(entry.title) : entry.title, [entry.title, ...entry.path].join(' '), course + '/content/' + (module ? 'm:' : 'f:') + entry.id,
             module ? Kit.moduleHref(c.id, entry.id) : entry.kind === 'file' ? Kit.fileUrl(entry) : entry.href,
             { ext: entry.ext, detail: entry.path.at(-1) || '' });
         }
@@ -91,18 +97,19 @@ const Search = (() => {
     const query = input.value.trim();
     matches = Core.rankSearch(index, query);
     count.textContent = query ? matches.length + (matches.length === 1 ? ' result' : ' results') : '';
-    let group;
-    list.innerHTML = matches.map((entry, i) => {
+    const groups = [];
+    matches.forEach((entry, i) => {
       const label = groupLabels[entry.kind];
-      const heading = group !== label ? `<div class="search-group lbl" role="presentation">${label}</div>` : '';
-      group = label;
-      const badge = entry.kind === 'file' ? Kit.extBadge(entry.ext) : `<span class="search-badge ${entry.kind}">${typeLabels[entry.kind]}</span>`;
+      if (groups.at(-1)?.label !== label) groups.push({ label, rows: [] });
+      const badge = entry.kind === 'file' ? Kit.extBadge(entry.ext) : `<span class="search-badge search-badge--${entry.kind}">${typeLabels[entry.kind]}</span>`;
       const context = [entry.c.name, entry.detail].filter(Boolean).join(' · ');
       const snippet = entry.kind === 'news' ? Core.searchExcerpt(entry.body, query) : '';
-      return `${heading}<a class="search-result" href="${esc(entry.satchel)}" role="option" id="search-hit-${i}" aria-selected="false" tabindex="-1"
+      groups.at(-1).rows.push(`<a class="search-result" href="${esc(entry.satchel)}" role="option" id="search-hit-${i}" aria-selected="false" tabindex="-1"
         data-search="result" data-index="${i}">${badge}<span class="search-info"><strong>${Core.highlightSearch(entry.title, query)}</strong>
-        <small><span class="dot" style="background:${entry.c.color}" aria-hidden="true"></span>${Core.highlightSearch(context, query)}${snippet ? ' · ' + Core.highlightSearch(snippet, query) : ''}</small></span><span class="search-enter">Enter to open</span></a>`;
-    }).join('');
+        <small><span class="dot" style="background:${entry.c.color}" aria-hidden="true"></span>${Core.highlightSearch(context, query)}${snippet ? ' · ' + Core.highlightSearch(snippet, query) : ''}</small></span><span class="search-enter">Enter to open</span></a>`);
+    });
+    list.innerHTML = groups.map(({ label, rows }, i) => `<div role="group" aria-labelledby="search-group-${i}"><div class="search-group lbl" id="search-group-${i}">${label}</div>${rows.join('')}</div>`).join('');
+    input.setAttribute('aria-expanded', String(matches.length > 0));
     loadBox.innerHTML = `${query && !matches.length ? '<p class="empty">No matches in saved data.</p>' : ''}${missing.map((sem) => {
       const count = sem.courses.length;
       const name = sem.key === 'other' ? sem.label : 'Semester ' + sem.sem;
@@ -127,15 +134,12 @@ const Search = (() => {
     if (external) {
       const href = Kit.safeHref(result.href);
       if (href !== '#') window.open(href, '_blank', 'noopener,noreferrer');
-    } else {
-      close();
-      navigate(result.satchel);
-    }
+    } else navigate(result.satchel);
   }
 
   function paintScopes() {
     scopes.innerHTML = scopeLabels.map(([key, label]) => `<button class="btn" data-search="scope" data-key="${key}"
-      aria-pressed="${key === scope}" ${key === 'course' && route.view !== 'course' ? 'disabled' : ''}>${label}</button>`).join('');
+      aria-pressed="${key === scope}" ${key === 'course' && route.view !== 'course' ? 'disabled title="Open a course to search it"' : ''}>${label}</button>`).join('');
   }
 
   async function onClick(event) {
@@ -168,7 +172,7 @@ const Search = (() => {
     if (event.key === 'Enter') { event.preventDefault(); useResult(active, event.ctrlKey || event.metaKey); }
   }
 
-  function close() { revision++; dialog.close(); }
+  function close(restoreFocus = true) { revision++; if (!restoreFocus) invoker = null; dialog.close(); }
   function open(from, current, currentRoute, go) {
     if (dialog.open || !current) return;
     invoker = from;
@@ -182,6 +186,5 @@ const Search = (() => {
     dialog.showModal(); input.focus();
     readSaved();
   }
-  return { mount, open, onKey, get opened() { return dialog.open; } };
+  return { mount, open, close, onKey, get opened() { return dialog.open; } };
 })();
-

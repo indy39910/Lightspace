@@ -206,28 +206,121 @@ const Core = (() => {
   const weekNumber = (week1, today) => (week1 ? Math.floor(daysBetween(week1, today) / 7) + 1 : null);
   const weekRange = (week1, n) => ({ start: addDays(week1, 7 * (n - 1)), end: addDays(week1, 7 * (n - 1) + 4) });
 
-  function findDatesInAnnouncements(news, week1) {
-    const assessment = /\b(?:tests?|quiz(?:zes)?|ICAS?|practicals?|assess(?:ment|ed|ing)?s?|submissions?)\b/i;
+  const assessment = /\b(?:tests?|quiz(?:zes)?|icas?|practicals?|assess(?:ment|ed|ing)?s?|submissions?|due|deadlines?|submit|reports?|assignments?|labs?|presentations?)\b/i;
+  const singleDates = /\b(\d{1,2})(?:st|nd|rd|th)?\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b\.?(?:\s+((?:19|20|21)\d{2})\b(?!\s*(?:am|pm)\b))?/gi;
+  const localInstant = (day, time = '00:00') => day + 'T' + time + ':00+08:00';
+  const stripUrls = (text) => String(text || '').replace(/(?:https?:\/\/|www\.)\S+/gi, (url) => /[.!?]$/.test(url) ? url.slice(-1) : ' ');
+  const asDay = (year, month, day) => {
+    const key = [year, pad(month + 1), pad(day)].join('-');
+    return Number.isFinite(Date.parse(key)) && addDays(key, 0) === key ? key : null;
+  };
+  function timesIn(text, dates) {
+    const masked = [...dates].reverse().reduce((result, date) => result.slice(0, date.index) +
+      ' '.repeat(date[0].length) + result.slice(date.index + date[0].length), text);
+    const pattern = /\b(\d{1,2})[:.](\d{2})\s*(am|pm)\b|\b(\d{1,2}):(\d{2})\b|\b([01]\d|2[0-3])([0-5]\d)\b/gi;
+    return [...masked.matchAll(pattern)].flatMap((m) => {
+      const hour = Number(m[1] ?? m[4] ?? m[6]), minute = Number(m[2] ?? m[5] ?? m[7]);
+      if (hour > 23 || minute > 59 || (m[3] && (hour < 1 || hour > 12))) return [];
+      const h = m[3] ? hour % 12 + (m[3].toLowerCase() === 'pm' ? 12 : 0) : hour;
+      return [{ index: m.index, time: pad(h) + ':' + pad(minute) }];
+    });
+  }
+  function announcementWeek(phrase, week1) {
+    if (!week1) return [];
+    const candidates = [...phrase.matchAll(/\bweeks?[\s-]*(\d{1,2})(?:\s*(?:to|[-–—])\s*(?:weeks?\s*)?(\d{1,2}))?\b/gi)]
+      .map((m) => ({ first: Number(m[1]), last: Number(m[2] || m[1]),
+        score: (m[2] ? 2 : 0) + (/\bfor\s*$/i.test(phrase.slice(0, m.index)) ? 1 : 0) }));
+    const w = candidates.filter((c) => c.first > 0 && c.last >= c.first).sort((a, b) => b.score - a.score)[0];
+    return w ? [{ start: weekRange(week1, w.first).start, end: weekRange(week1, w.last).end }] : [];
+  }
+  function findDatesInAnnouncements(news, week1, deadlines = []) {
     return news.flatMap((n) => {
-      const phrases = [n.title || '', ...(n.text || '').split(/(?<=[.!?])\s+/)];
-      const qualified = phrases.filter((phrase) => assessment.test(phrase));
-      let range = qualified.map(parseWeek).find((date) => date.start);
-      if (!range && week1) {
-        const candidates = qualified.flatMap((phrase) =>
-          [...phrase.matchAll(/\bweeks?[\s-]*(\d{1,2})(?:\s*(?:to|[-–—])\s*(?:weeks?\s*)?(\d{1,2}))?\b/gi)]
-            .map((match) => ({
-              first: Number(match[1]), last: Number(match[2] || match[1]),
-              score: (match[2] ? 2 : 0) + (/\bfor\s*$/i.test(phrase.slice(0, match.index)) ? 1 : 0),
-            })));
-        const w = candidates.filter((c) => c.first > 0 && c.last >= c.first).sort((a, b) => b.score - a.score)[0];
-        if (w) range = { start: weekRange(week1, w.first).start, end: weekRange(week1, w.last).end };
+      const published = Number.isFinite(Date.parse(n.at)) ? dayKey(n.at) : null;
+      const phrases = [stripUrls(n.title), ...stripUrls(n.text).split(/(?<=[.!?])\s+/)].filter((phrase) => assessment.test(phrase));
+      const ranges = phrases.flatMap((phrase) => {
+        const range = parseWeek(phrase);
+        if (range.start) return published && range.end < published ? [] : [{ start: range.start, end: range.end }];
+        const matches = [...phrase.matchAll(singleDates)];
+        if (!matches.length) return announcementWeek(phrase, week1).filter((item) => !published || item.end >= published);
+        const times = timesIn(phrase, matches);
+        return matches.flatMap((m) => {
+          const month = MONTHS[m[2].slice(0, 3).toLowerCase()], date = Number(m[1]);
+          const year = published && Number(published.slice(0, 4));
+          const years = m[3] ? [Number(m[3])] : year ? [year - 1, year, year + 1] : [];
+          const dates = years.map((y) => asDay(y, month, date)).filter(Boolean);
+          if (published) dates.sort((a, b) => Math.abs(daysBetween(published, a)) - Math.abs(daysBetween(published, b)));
+          const start = dates[0];
+          if (!start || (published && start < published)) return [];
+          const middle = m.index + m[0].length / 2;
+          const closest = times.reduce((best, t) => !best || Math.abs(t.index - middle) < Math.abs(best.index - middle) ? t : best, null);
+          return [{ start, end: start, ...(closest && { time: closest.time }) }];
+        });
+      });
+      const distinct = new Map();
+      for (const range of ranges) {
+        const duplicate = deadlines.some((d) => Number(d.ou) === Number(n.ou) && intersectsDays(d, range.start, range.start) &&
+          similarTitles(d.title, n.title));
+        if (duplicate) continue;
+        const previous = distinct.get(range.start);
+        if (!previous || range.end > previous.end || (range.end === previous.end && range.time && !previous.time)) {
+          distinct.set(range.start, { ou: n.ou, title: n.title, ...range, sourceNewsId: n.id });
+        }
       }
-      if (!range) return [];
-      return [{ ou: n.ou, title: n.title, start: range.start, end: range.end, sourceNewsId: n.id }];
+      return [...distinct.values()].slice(0, 3);
     });
   }
 
   const calendarId = (item) => [item.ou, item.title, item.start || item.opensAt || item.at, item.end || item.at, item.sourceNewsId ?? item.role].join('|');
+  const doneKey = (item) => [item.ou, item.title, item.day].join('|');
+  function sinceLastVisit(baseline, snapshot) {
+    if (!baseline) return null;
+    const last = typeof baseline.at === 'number' ? baseline.at : Date.parse(baseline.at);
+    if (!Number.isFinite(last)) return null;
+    const oldDeadlines = new Set(baseline.deadlineIds || []);
+    const gradeCourses = Object.entries(snapshot.grades || {}).flatMap(([ou, rows]) => {
+      const old = baseline.gradeIds?.[ou];
+      const count = rows.filter((row) => {
+        if (old?.includes(String(row.id))) return false;
+        const released = Date.parse(row.released);
+        return Number.isFinite(released) ? released > last : !!old;
+      }).length;
+      return count ? [{ ou, count }] : [];
+    });
+    return {
+      announcements: (snapshot.news || []).filter((n) => Date.parse(n.at) > last).length,
+      files: snapshot.newFileCount ?? snapshot.newFiles?.length ?? 0,
+      deadlines: new Set((snapshot.deadlines || []).map(calendarId).filter((id) => !oldDeadlines.has(id))).size,
+      grades: gradeCourses.reduce((total, c) => total + c.count, 0),
+      gradeCourses,
+      feedback: snapshot.feedbackCount || 0,
+    };
+  }
+  function nextAssessments(items, today, { limit = 3, now = Date.now(), done = new Set(), hidden = new Set() } = {}) {
+    return items.flatMap((item) => {
+      const announcement = item.sourceNewsId != null;
+      if ((!announcement && !['quiz', 'assignment', 'item'].includes(item.kind)) ||
+        item.submitted || item.done || done.has(doneKey(item)) || hidden.has(Number(item.ou))) return [];
+      const end = item.end || item.day || (item.at && dayKey(item.at));
+      const start = item.start || (item.opensAt ? dayKey(item.opensAt) : end);
+      if (!end || end < today) return [];
+      const timed = item.time ? localInstant(start, item.time) : item.opensAt || item.at;
+      const startAt = Date.parse(timed || localInstant(start));
+      const ongoing = start < end && start <= today && end >= today && startAt <= now &&
+        (announcement || !item.at || Date.parse(item.at) >= now);
+      const hours = (startAt - now) / 36e5;
+      let when;
+      if (ongoing) when = 'Now · ends ' + fmtDay(end);
+      else if (start === today) {
+        if (item.opensAt) when = 'Today · ' + timeSGT(item.opensAt) + '–' + timeSGT(item.at);
+        else if (timed && !item.allDay) {
+          const verb = item.role === 'opens' ? 'opens ' : item.role === 'closes' ? 'closes ' : 'due ';
+          when = 'Today · ' + verb + timeSGT(timed);
+        } else when = 'Today';
+      } else if (start < today) when = 'Today · ends ' + timeSGT(item.at);
+      else when = (hours > 0 && hours < 24 && timed ? 'in ' + Math.ceil(hours) + ' h' : relDays(today, start)) + ' · ' + fmtDay(start);
+      return [{ item, when, sortAt: ongoing ? now : startAt }];
+    }).sort((a, b) => a.sortAt - b.sortAt).slice(0, limit).map(({ item, when }) => ({ ...item, when }));
+  }
   function calendarICS(items, now = new Date()) {
     const iso = (date) => new Date(date).toISOString().replace(/[-:]|\.\d{3}/g, '');
     const field = (text) => String(text ?? '').replace(/\\/g, '\\\\').replace(/\r\n|\r|\n/g, '\\n').replace(/[,;]/g, '\\$&');
@@ -245,7 +338,8 @@ const Core = (() => {
       const day = item.day || (item.allDay && dayKey(item.at));
       const uid = [...calendarId(item)].map((ch) => ch.codePointAt(0).toString(36)).join('-');
       const firstDay = item.start || (item.allDay ? day : null);
-      const times = firstDay
+      const times = firstDay && item.time && item.start === item.end
+        ? ['DTSTART:' + iso(localInstant(firstDay, item.time))] : firstDay
         ? ['DTSTART;VALUE=DATE:' + firstDay.replace(/-/g, ''), 'DTEND;VALUE=DATE:' + addDays(item.end || firstDay, 1).replace(/-/g, '')]
         : ['DTSTART:' + iso(item.opensAt || item.at), ...(item.opensAt && Date.parse(item.at) > Date.parse(item.opensAt) ? ['DTEND:' + iso(item.at)] : [])];
       return ['BEGIN:VEVENT', 'UID:' + uid + '@satchel', 'DTSTAMP:' + iso(now), ...times,
@@ -303,10 +397,16 @@ const Core = (() => {
     const fb = sub && sub.Feedback ? sub.Feedback : null;
     return { source: 'dropbox', ou, title: f.Name, kind: 'assignment', role: 'due', at: f.DueDate || null, entityId: f.Id,
       submitted, statusKnown: Array.isArray(mySubs), hasFeedback: !!(fb && (fb.Score != null || (fb.Feedback && (fb.Feedback.Text || fb.Feedback.Html)))),
+      score: fb?.Score ?? null, feedbackHtml: fb?.Feedback?.Html || '', feedbackText: fb?.Feedback?.Text || '',
       href: deepLink('assignment', ou, f.Id) };
   };
 
   const normTitle = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  function similarTitles(a, b) {
+    const left = new Set(normTitle(a).split(' ').filter(Boolean));
+    const right = new Set(normTitle(b).split(' ').filter(Boolean));
+    return !!(left.size && right.size && [...left].filter((word) => right.has(word)).length >= Math.min(left.size, right.size) / 2);
+  }
 
   /**
    * Merge deadline sources. Keeps items whose date falls in [fromKey, toKey] (SGT day keys), drops undated ones
@@ -411,7 +511,7 @@ const Core = (() => {
 
   return { TZ, dayKey, timeSGT, daysBetween, addDays, weekStart, intersectsDays, releasedGrades, fmtDay, relDays, titleCase, parseSemester, parseCourseName, courseColor,
     normalizeCourses, groupBySemester, currentSemester, parseWeek, extOf, normalizeToc, flatten, diffFiles, fileIndex, thisWeek,
-    semesterWeek1, weekNumber, weekRange, recentFiles, pairWindows, findDatesInAnnouncements, calendarId, calendarICS,
+    semesterWeek1, weekNumber, weekRange, recentFiles, pairWindows, findDatesInAnnouncements, calendarId, calendarICS, doneKey, nextAssessments, sinceLastVisit,
     entityKind, deepLink, normalizeEvent, normalizeMyItem, normalizeFolder, mergeDeadlines, groupDeadlines, esc, stripHtml, decodeEntities, dropLeadingTitle, isWeekBased,
     rankSearch, highlightSearch, searchExcerpt };
 })();

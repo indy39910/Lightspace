@@ -7,16 +7,16 @@ const CoursesView = (() => {
     const open = menuId === course.id;
     const hidden = vm.hidden.has(course.id), pinned = vm.pinned.has(course.id);
     const button = (action, label, attrs = '') =>
-      `<button type="button" role="menuitem" data-a="manage-${action}" data-id="${course.id}" ${attrs}>${label}</button>`;
+      `<button type="button" role="${action === 'move' ? 'menuitemradio' : 'menuitem'}" data-a="manage-${action}" data-id="${course.id}" ${attrs}>${label}</button>`;
     const choices = vm.semesters.map((s) => button('move', esc(s.label) + (s.key === sem.key ? ' ✓' : ''),
-      `data-k="${esc(s.key)}" aria-current="${s.key === sem.key}"`)).join('');
+      `data-k="${esc(s.key)}" aria-checked="${s.key === sem.key}"`)).join('');
     return `<div class="manage-options">
       ${hidden && !compact ? `<button type="button" class="btn" data-a="manage-hide" data-id="${course.id}" aria-label="Show ${esc(course.name)}">Show</button>` : ''}
       <button type="button" class="btn ghost ellipsis" data-a="manage-menu" data-id="${course.id}" aria-label="Options for ${esc(course.name)}"
         aria-haspopup="menu" aria-expanded="${open}">⋯</button>
       ${open ? `<div role="menu" aria-label="Options for ${esc(course.name)}" class="menu manage-menu">
         ${button('pin', pinned ? 'Unpin from sidebar' : 'Pin to top of sidebar')}
-        <div class="lbl" aria-hidden="true">Move to semester</div>${choices}
+        <div role="group" aria-labelledby="move-${course.id}"><div class="lbl" id="move-${course.id}">Move to semester</div>${choices}</div>
         ${button('hide', hidden ? 'Show in Satchel' : 'Hide from Satchel')}</div>` : ''}
     </div>`;
   }
@@ -29,6 +29,7 @@ const CoursesView = (() => {
     const info = [pinned ? 'Pinned' : '', hidden ? 'Hidden' : '', vm.unseenBy[course.id] ? vm.unseenBy[course.id] + ' new' : ''].filter(Boolean);
     let status = '';
     if (upcoming) status = Core.fmtDay(upcoming.day) + ' · ' + upcoming.title;
+    else if (course.end && Core.dayKey(course.end) < vm.today || sem.key !== 'other' && vm.curKey && sem.key < vm.curKey) status = 'Ended';
     else if (sem.key === vm.sem.key && vm.deadlines && !hidden) status = 'Nothing due';
     return `<article class="card manage-card${hidden ? ' is-hidden' : ''}" data-course="${course.id}">
       ${code(course)}<a class="manage-link" href="#/course/${course.id}">${esc(course.name)}</a>
@@ -52,9 +53,8 @@ const CoursesView = (() => {
 
   function render(vm) {
     const count = Object.keys(vm.allById).length;
-    return `<div class="wrap manage-wrap"><header class="top"><div><div class="sub">${count} enrolled ${count === 1 ? 'course' : 'courses'}</div>
-      <h1 class="h">All courses</h1></div><input class="manage-search" type="search" data-a="manage-search" aria-label="Find a course"
-      placeholder="Find a course or code" value="${esc(query)}"></header>
+    const find = `<input class="manage-search" type="search" data-a="manage-search" aria-label="Find a course" placeholder="Find a course or code" value="${esc(query)}">`;
+    return `<div class="page manage-wrap">${Kit.pageHead(`${count} enrolled ${count === 1 ? 'course' : 'courses'}`, 'All courses', find)}
       <div class="manage-sections">${sections(vm)}</div><p class="note">Courses are grouped by their Brightspace semester code. Organisation changes are saved on this device.</p></div>`;
   }
 
@@ -96,6 +96,7 @@ const CoursesView = (() => {
     const menu = main.querySelector('.manage-menu');
     if (!menu) return false;
     if (e.key === 'Escape') { e.preventDefault(); closeMenu(main, true); return true; }
+    if (e.key === 'Tab') { closeMenu(main, true); return false; }
     const items = [...menu.querySelectorAll('button')], i = items.indexOf(e.target);
     if (i < 0) return false;
     const offset = { ArrowDown: 1, ArrowUp: -1 }[e.key];
@@ -141,4 +142,3 @@ const CoursesView = (() => {
 
   return { title: 'All courses', render, renderList, onClick, onInput, onToggle, onKey, closeOutside, leave: () => { menuId = null; } };
 })();
-

@@ -23,12 +23,16 @@ const CalendarView = (() => {
   const latestAdditions = new Map();
 
   const monthOf = (day) => day.slice(0, 7) + '-01';
-  const startDay = (item) => item.start || (item.opensAt ? Core.dayKey(item.opensAt) : item.day || Core.dayKey(item.at));
+  const endDay = (item) => item.end || item.day || Core.dayKey(item.at);
+  const startDay = (item) => item.start || (item.opensAt ? Core.dayKey(item.opensAt) : endDay(item));
   const itemType = (d) => d.sourceNewsId != null ? 'announcement' : d.role === 'due' ? 'deadline' : 'window';
   const itemTime = (d) => {
-    if (d.sourceNewsId != null) return d.start === d.end ? fmtDay(d.start) : Kit.range(d.start, d.end);
+    if (d.sourceNewsId != null) return d.start === d.end ? fmtDay(d.start) + (d.time ? ' · ' + d.time : '') : Kit.range(d.start, d.end);
     if (d.allDay) return 'All day';
-    if (d.opensAt) return timeSGT(d.opensAt) + '–' + timeSGT(d.at);
+    if (d.opensAt) {
+      if (d.first === d.last) return timeSGT(d.opensAt) + '–' + timeSGT(d.at);
+      return `${fmtDay(d.first)} ${timeSGT(d.opensAt)} – ${fmtDay(d.last)} ${timeSGT(d.at)}`;
+    }
     const labels = { due: 'Due', opens: 'Opens', closes: 'Closes' };
     return (labels[d.role] || '') + ' ' + timeSGT(d.at);
   };
@@ -44,9 +48,26 @@ const CalendarView = (() => {
   function eventDetails(item, showCourse = true) {
     const href = item.sourceNewsId != null ? '#/course/' + item.ou + '/news/' + item.sourceNewsId : Kit.safeHref(item.href);
     const attrs = item.sourceNewsId == null ? ' target="_blank" rel="noopener"' : '';
-    const title = href ? `<a href="${esc(href)}"${attrs}>${esc(item.title)}</a>` : esc(item.title);
+    const title = href ? `<a href="${esc(href)}"${attrs}>${esc(item.title)}${attrs ? Kit.blankNote : ''}</a>` : esc(item.title);
     return `<div class="cal-event">${dot(item)}<div><strong>${title}</strong>${showCourse ? `<small>${esc(item.course)} · ${itemType(item) === 'announcement' ? 'From announcement' : itemType(item) === 'window' ? 'Quiz window' : 'Deadline'}</small>` : ''}
       <small class="cal-time">${esc(itemTime(item))}</small></div></div>`;
+  }
+
+  function weekRanges(items, monday, sunday) {
+    const lanes = [];
+    const spanning = items.filter((item) => item.first < item.last)
+      .sort((a, b) => a.first.localeCompare(b.first) || b.last.localeCompare(a.last));
+    const bars = spanning.map((item) => {
+      const start = item.first < monday ? monday : item.first, end = item.last > sunday ? sunday : item.last;
+      const first = Core.daysBetween(monday, start), last = Core.daysBetween(monday, end);
+      let lane = lanes.findIndex((occupiedThrough) => occupiedThrough < first);
+      if (lane < 0) lane = lanes.length;
+      lanes[lane] = last;
+      const continued = (start !== item.first ? ' continues-left' : '') + (end !== item.last ? ' continues-right' : '');
+      return `<span class="cal-chip cal-range ${itemType(item)}${continued}" title="${esc(item.title)}"
+        style="grid-column:${first + 1}/${last + 2};grid-row:${lane + 1}"> ${dot(item)}<span>${esc(item.title)}</span></span>`;
+    }).join('');
+    return { bars, laneCount: lanes.length };
   }
 
   function monthHTML(first, last, items, vm) {
@@ -54,14 +75,21 @@ const CalendarView = (() => {
     for (let monday = first; monday <= last; monday = addDays(monday, 7)) {
       const week = vm.week1 ? Core.weekNumber(vm.week1, monday) : null;
       const isoWeek = 1 + Math.floor(Core.daysBetween(date(addDays(monday, 3)).getUTCFullYear() + '-01-01', addDays(monday, 3)) / 7);
+      const sunday = addDays(monday, 6), inWeek = items.filter((item) => item.first <= sunday && item.last >= monday);
+      const { bars, laneCount } = weekRanges(inWeek, monday, sunday);
       const cells = weekDays.map((_, i) => {
-        const key = addDays(monday, i), day = date(key), data = byDay(items, key);
+        const key = addDays(monday, i), day = date(key);
+        const data = inWeek.filter((item) => item.first <= key && item.last >= key);
         const label = [fullDay.format(day), holidays[key], ...(data.length ? data.map((item) => item.title + ' ' + itemTime(item)) : ['Nothing scheduled'])].filter(Boolean).join(', ');
-        const chips = data.map((item) => `<span class="cal-chip ${itemType(item)}" style="--course-color:${item.color}">${dot(item)}<span><b>${esc(itemTime(item))}</b> ${esc(item.title)}</span></span>`).join('');
-        return `<button class="cal-day ${monthOf(key) === month ? '' : 'outside'}" data-a="cal-day" data-k="${key}" aria-label="${esc(label)}" aria-pressed="${key === selected}">
+        const chips = data.filter((item) => item.first === item.last).map((item) => {
+          const time = item.time ? 'Due ' + item.time : item.sourceNewsId != null ? '' : itemTime(item).trim();
+          return `<span class="cal-chip ${itemType(item)}" title="${esc(item.title)}" style="--course-color:${item.color}">${dot(item)}${time ? `<b>${esc(time)}</b>` : ''}</span>`;
+        }).join('');
+        return `<button class="cal-day ${monthOf(key) === month ? '' : 'outside'}" data-a="cal-day" data-k="${key}" aria-label="${esc(label)}" aria-pressed="${key === selected}" tabindex="${key === selected ? 0 : -1}">
           <span class="cal-day-head"><span class="${key === vm.today ? 'cal-today' : ''}">${day.getUTCDate() === 1 ? esc(day.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })) + ' ' : ''}${day.getUTCDate()}</span>${holidays[key] ? `<small>${esc(holidays[key])}</small>` : ''}</span>${chips}</button>`;
       });
-      rows += `<div class="cal-row"><div class="cal-week">Wk ${week > 0 ? week : isoWeek}</div>${cells.join('')}</div>`;
+      rows += `<div class="cal-row cal-week-row" style="--range-lanes:${laneCount}"><div class="cal-week">Wk ${week > 0 ? week : isoWeek}</div>
+        ${cells.join('')}${bars ? `<div class="cal-ranges" aria-hidden="true">${bars}</div>` : ''}</div>`;
     }
     return `<section class="cal-grid" aria-label="Month"><div class="cal-row cal-weekdays"><span></span>${weekDays.map((day) => '<span>' + day + '</span>').join('')}</div>${rows}</section>`;
   }
@@ -69,13 +97,13 @@ const CalendarView = (() => {
   function agendaHTML(first, items, vm) {
     const days = new Map();
     for (const item of items) {
-      const day = startDay(item) < first ? first : startDay(item);
+      const day = item.first < first ? first : item.first;
       if (!days.has(day)) days.set(day, []);
       days.get(day).push(item);
     }
     const groups = [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, entries]) =>
       `<div class="cal-agenda-row"><div><strong>${fmtDay(day)}</strong><small>${Core.relDays(vm.today, day)}</small></div><div>${entries.map((item) => eventDetails(item)).join('')}</div></div>`).join('');
-    return `<section class="panel cal-agenda" aria-label="Agenda">${groups || '<p class="empty">Nothing scheduled in this month.</p>'}</section>`;
+    return `<section class="panel cal-agenda" aria-label="Agenda">${groups || '<p class="empty">Nothing scheduled in this view.</p>'}</section>`;
   }
 
   function render(vm) {
@@ -83,34 +111,34 @@ const CalendarView = (() => {
     const first = Core.weekStart(month), d = date(month);
     const next = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
     const last = addDays(Core.weekStart(addDays(next, -1)), 6);
-    const suggestions = Core.findDatesInAnnouncements(vm.allNews, vm.week1);
+    const suggestions = Core.findDatesInAnnouncements(vm.allNews, vm.week1, vm.deadlines || []);
     const additions = new Map([...Object.entries(vm.calendarAdds), ...latestAdditions]);
-    const decorate = (item) => ({ ...item, course: vm.byId[item.ou].name, color: vm.byId[item.ou].color });
+    const decorate = (item) => ({ ...item, first: startDay(item), last: endDay(item), course: vm.byId[item.ou].name, color: vm.byId[item.ou].color });
     const items = [...(vm.deadlines || []), ...additions.values()].filter((item) => vm.byId[item.ou]).map(decorate);
-    const from = mode === 'month' ? first : month, until = mode === 'month' ? last : addDays(next, -1);
+    const from = first, until = last;
     const visible = items.filter((item) => !filters.has(item.ou) && intersectsDays(item, from, until));
-    model = { suggestions, visible };
+    model = { suggestions, visible, first, last };
     const selectedItems = byDay(items.filter((item) => !filters.has(item.ou)), selected);
-    return `<div class="wrap calendar-wrap">
-      <header class="top"><div><div class="sub">Calendar · ${esc(vm.sem.label)}${vm.week > 0 ? ' · Week ' + vm.week : ''}</div>
-      <div class="row-gap"><h1 class="h">${months.format(d)}</h1>${control('month', '-1', '‹', 'aria-label="Previous month"')}${control('today', '', 'Today')}${control('month', '1', '›', 'aria-label="Next month"')}</div></div>
-      <div class="row-gap"><div class="cal-switch" role="group" aria-label="View">${['month', 'agenda'].map((m) => control('mode', m, m === 'month' ? 'Month' : 'Agenda', 'aria-pressed="' + (mode === m) + '"')).join('')}</div>
-      <button class="btn pri" data-a="cal-export" title="One-time export of the visible calendar" ${visible.length ? '' : 'disabled'}>Download .ics</button></div></header>
+    const paging = control('month', '-1', '‹', 'aria-label="Previous month"') + control('today', '', 'Today') + control('month', '1', '›', 'aria-label="Next month"');
+    const actions = `<div class="row-gap"><div class="cal-switch" role="group" aria-label="View">${['month', 'agenda'].map((m) => control('mode', m, m === 'month' ? 'Month' : 'Agenda', 'aria-pressed="' + (mode === m) + '"')).join('')}</div>
+      <button class="btn pri" data-a="cal-export" title="${visible.length ? 'One-time export of the visible calendar' : 'Nothing to export in this view'}" ${visible.length ? '' : 'disabled'}>Download .ics</button></div>`;
+    return `<div class="page calendar-wrap">
+      ${Kit.pageHead(`Calendar · ${vm.sem.label}${vm.week > 0 ? ' · Week ' + vm.week : ''}`, months.format(d), actions, paging)}
       <div class="cal-layout">${mode === 'month' ? monthHTML(first, last, visible, vm) : agendaHTML(from, visible, vm)}
       <aside class="cal-aside"><section class="panel" aria-label="Selected day"><h2>${fullDay.format(date(selected))}</h2><div class="sub">${esc(Core.relDays(vm.today, selected))}${holidays[selected] ? ' · ' + esc(holidays[selected]) : ''}</div>
-      ${selectedItems.length ? selectedItems.map((item) => eventDetails(item)).join('') : '<p class="note">Nothing due or scheduled.</p>'}</section>
-      <section class="panel" aria-label="Found in announcements"><h2>Found in announcements</h2><p class="note">Dates inferred from announcements and the semester’s teaching weeks.</p>
-      ${suggestions.length ? suggestions.map((item, i) => {
+      ${selectedItems.length ? selectedItems.map((item) => eventDetails(item)).join('') : '<p class="note">Nothing due or scheduled.</p>'}${suggestions.length ? '' : '<p class="note">No dated assessments found in announcements.</p>'}</section>
+      ${suggestions.length ? `<section class="panel" aria-label="Found in announcements"><h2>Found in announcements</h2><p class="note">Dates inferred from announcements and the semester's teaching weeks.</p>
+      ${suggestions.map((item, i) => {
         const added = additions.has(Core.calendarId(item)), info = decorate(item);
         return `<div class="cal-suggestion">${dot(info)}<div><strong>${esc(item.title)}</strong><small>${esc(info.course)} · ${esc(itemTime(item))}</small>
-        <a href="#/course/${item.ou}/news/${esc(item.sourceNewsId)}">From: “${esc(item.title)}”</a></div><button class="btn${added ? ' done' : ''}" data-a="cal-add" data-k="${i}" ${added ? 'disabled' : ''}>${added ? 'Added' : 'Add'}</button></div>`;
-      }).join('') : '<p class="note">No dated assessments found.</p>'}</section>
-      <section class="panel" aria-label="Calendar courses">${vm.visible.map((c) => `<label class="cal-filter"><input type="checkbox" data-a="cal-filter" data-k="${c.id}" style="accent-color:${c.color}" ${filters.has(c.id) ? '' : 'checked'}><span>${esc(c.name)}</span><small>${items.filter((item) => item.ou === c.id && intersectsDays(item, from, until)).length}</small></label>`).join('')}
+        <a href="#/course/${item.ou}/news/${esc(item.sourceNewsId)}">From: "${esc(item.title)}"</a></div><button class="btn${added ? ' done' : ''}" data-a="cal-add" data-k="${i}" aria-label="${added ? 'Added' : 'Add'} ${esc(item.title)}" aria-disabled="${added}">${added ? 'Added' : 'Add'}</button></div>`;
+      }).join('')}</section>` : ''}
+      <section class="panel" aria-label="Calendar courses"><h2 class="lbl">Courses</h2>${vm.visible.map((c) => `<label class="cal-filter"><input type="checkbox" data-a="cal-filter" data-k="${c.id}" aria-label="${esc(c.name)}" style="accent-color:${c.color}" ${filters.has(c.id) ? '' : 'checked'}><span>${esc(c.name)}</span><small>${items.filter((item) => item.ou === c.id && intersectsDays(item, from, until)).length} due</small></label>`).join('')}
       <div class="cal-key"><span><i class="cal-chip deadline"></i>Deadline from Brightspace</span><span><i class="cal-chip window"></i>Quiz window</span><span><i class="cal-chip announcement"></i>Added from an announcement</span></div></section>
       </aside></div></div>`;
   }
 
-  async function onClick(el, vm, refresh) {
+  async function onClick(el, vm, refresh, announce) {
     const action = el.dataset.a, key = el.dataset.k;
     if (!action.startsWith('cal-')) return false;
     if (action === 'cal-export') {
@@ -119,14 +147,15 @@ const CalendarView = (() => {
     }
     if (action === 'cal-add') {
       const item = model.suggestions[Number(key)];
-      if (!item || el.disabled) return true;
+      if (!item || el.getAttribute('aria-disabled') === 'true') return true;
       const id = Core.calendarId(item);
-      el.disabled = true;
+      el.setAttribute('aria-disabled', 'true');
       latestAdditions.set(id, item);
       const prefs = await Data.Prefs.get('calendarAdds', {});
       await Data.Prefs.set('calendarAdds', { ...prefs, ...Object.fromEntries(latestAdditions) });
       await refresh();
       latestAdditions.delete(id);
+      announce(`Added ${item.title} to Calendar.`);
       return true;
     }
     if (action === 'cal-mode') mode = key;
@@ -141,10 +170,25 @@ const CalendarView = (() => {
       month = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + Number(key), 1)).toISOString().slice(0, 10);
       selected = month;
     }
+    if (action === 'cal-month' || action === 'cal-today') announce(months.format(date(month)));
     refresh(false);
     return true;
   }
 
-  return { title: 'Calendar', render, onClick, reset: () => { latestAdditions.clear(); filters.clear(); } };
+  function onKey(event, repaint, announce) {
+    const day = event.target.closest('[data-a=cal-day]');
+    if (!day || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return false;
+    const offsets = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+    if (!Object.hasOwn(offsets, event.key) && event.key !== 'Home' && event.key !== 'End') return false;
+    event.preventDefault();
+    const current = day.dataset.k;
+    selected = event.key === 'Home' ? Core.weekStart(current) : event.key === 'End' ? addDays(Core.weekStart(current), 6) : addDays(current, offsets[event.key]);
+    if (selected < model.first || selected > model.last) { month = monthOf(selected); announce(months.format(date(month))); }
+    const next = selected;
+    repaint(() => document.querySelector(`[data-a=cal-day][data-k="${next}"]`)?.focus());
+    return true;
+  }
+
+  return { title: 'Calendar', render, onClick, onKey, reset: () => { latestAdditions.clear(); filters.clear(); } };
 })();
 

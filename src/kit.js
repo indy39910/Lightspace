@@ -16,10 +16,15 @@ const Kit = (() => {
   /** Encode each path segment of a /content/... URL (names contain spaces, '#', '&') */
   const encPath = (u) => u.split('/').map((s) => { try { return encodeURIComponent(decodeURIComponent(s)); } catch { return encodeURIComponent(s); } }).join('/');
   const fileUrl = (f) => encPath(f.url);
+  const attachmentUrl = (ou, newsId, fileId) => /^\d+\.\d+$/.test(Data.V.le) && [ou, newsId, fileId].every((id) => /^\d+$/.test(String(id)))
+    ? `/d2l/api/le/${Data.V.le}/${ou}/news/${newsId}/attachments/${fileId}` : null;
   const moduleHref = (ou, id) => `/d2l/le/content/${ou}/Home?itemIdentifier=D2L.LE.Content.ContentObject.ModuleCO-${id}`;
   const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
   const range = (a, b) => { const A = Core.fmtDay(a).split(' '), B = Core.fmtDay(b).split(' '); return A[2] === B[2] ? `${A[1]} – ${B[1]} ${B[2]}` : `${A[1]} ${A[2]} – ${B[1]} ${B[2]}`; };
   const cleanTitle = (t) => (t || '').replace(/\s*\([^)]*\d{4}[^)]*\)\s*$/, '').trim(); // drop "(19 October 2026 to 23 October 2026)"
+  const pageHead = (eyebrow, title, actions = '', titleActions = '') => `<header class="page-head"><div><div class="sub">${esc(eyebrow)}</div><div class="row-gap"><h1 class="h">${esc(title)}</h1>${titleActions}</div></div>${actions}</header>`;
+  const blankNote = '<span class="sr-only"> (opens in Brightspace)</span>';
+  const outGlyph = '<span aria-hidden="true">↗</span>';
 
   const EXT = { pdf: ['PDF', '#9F1239', '#FCE7EC'], xlsx: ['XLSX', '#166534', '#DDF3E4'], xlsm: ['XLSM', '#166534', '#DDF3E4'], xls: ['XLS', '#166534', '#DDF3E4'],
     csv: ['CSV', '#166534', '#DDF3E4'], docx: ['DOCX', '#1E40AF', '#E3EAFB'], doc: ['DOC', '#1E40AF', '#E3EAFB'], pptx: ['PPTX', '#9A3412', '#FDE8DC'], ppt: ['PPT', '#9A3412', '#FDE8DC'],
@@ -31,13 +36,25 @@ const Kit = (() => {
     : /^(mp4|webm|mp3|m4a)$/.test(ext) ? 'media' : /^(csv|txt|c|h|py|js|json|md|log|m)$/.test(ext) ? 'text' : 'none';
   const FAMILY = { pdf: 'pdf', xlsx: 'sheet', xlsm: 'sheet', xls: 'sheet', csv: 'sheet', docx: 'doc', doc: 'doc', pptx: 'slides', ppt: 'slides' };
   const family = (ext) => FAMILY[ext] || 'other';
+  function textPreviewInto(box, text, ext) {
+    if (ext !== 'csv') {
+      const pre = document.createElement('pre');
+      pre.textContent = text;
+      box.replaceChildren(pre);
+      return;
+    }
+    const lines = text.split(/\r?\n/).filter(Boolean);
+    const rows = lines.slice(0, 200).map((line) => line.split(','));
+    box.innerHTML = `<table class="csv">${rows.map((row, i) =>
+      `<tr>${row.map((c) => i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</table>${lines.length > 200 ? '<p class="note">First 200 rows.</p>' : ''}`;
+  }
 
   // ---------- safe HTML for announcement bodies ----------
   const KEEP = new Set(['P', 'BR', 'UL', 'OL', 'LI', 'B', 'STRONG', 'I', 'EM', 'U', 'A', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH',
     'BLOCKQUOTE', 'HR', 'IMG', 'SUP', 'SUB', 'PRE', 'CODE', 'DIV', 'SPAN']);
   const DROP = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'FORM', 'INPUT', 'BUTTON', 'SELECT', 'TEXTAREA', 'LINK', 'META', 'TITLE', 'SVG', 'MATH', 'VIDEO', 'AUDIO']);
   /** Copy only allowed tags and attributes from untrusted HTML into `out` (a DOM element). */
-  function sanitizeInto(out, html) {
+  function sanitizeInto(out, html, { images = true } = {}) {
     const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
     const copy = (from, to) => {
       for (const ch of from.childNodes) {
@@ -46,7 +63,7 @@ const Kit = (() => {
         if (!KEEP.has(ch.tagName)) { copy(ch, to); continue; }
         const n = document.createElement(ch.tagName === 'DIV' || ch.tagName === 'SPAN' ? ch.tagName : ch.tagName);
         if (ch.tagName === 'A') { const h = safeOutHref(ch.getAttribute('href')); if (h) { n.href = h; n.target = '_blank'; n.rel = 'noopener noreferrer'; } }
-        if (ch.tagName === 'IMG') { const s = safeOutHref(ch.getAttribute('src')); if (!s || !/^https:/.test(s)) continue; n.src = s; n.alt = ch.getAttribute('alt') || ''; n.loading = 'lazy'; }
+        if (ch.tagName === 'IMG') { const s = images && safeOutHref(ch.getAttribute('src')); if (!s || !/^https:/.test(s)) continue; n.src = s; n.alt = ch.getAttribute('alt') || ''; n.loading = 'lazy'; }
         if (ch.tagName === 'TD' || ch.tagName === 'TH') for (const a of ['colspan', 'rowspan']) if (/^\d{1,2}$/.test(ch.getAttribute(a) || '')) n.setAttribute(a, ch.getAttribute(a));
         copy(ch, n); to.appendChild(n);
       }
@@ -101,7 +118,13 @@ const Kit = (() => {
     return new Uint8Array(await r.arrayBuffer());
   }
 
-  return { esc, safeHref, safeOutHref, encPath, fileUrl, moduleHref, ago, range, cleanTitle, extBadge, previewKind, family, sanitizeInto,
+  const progressBar = (label) => `<div class="bar" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>`;
+  function updateProgress(bar, done, total) {
+    const percentage = total ? Math.min(100, Math.round(100 * done / total)) : 0;
+    bar.setAttribute('aria-valuenow', percentage);
+    bar.firstElementChild.style.width = percentage + '%';
+  }
+
+  return { esc, safeHref, safeOutHref, encPath, fileUrl, attachmentUrl, moduleHref, ago, range, cleanTitle, pageHead, blankNote, outGlyph, extBadge, previewKind, family, sanitizeInto, textPreviewInto, progressBar, updateProgress,
     makeZip, crc32, safeName, filePath, saveBlob, canPickFolder, writeIn, existsIn, fetchFile };
 })();
-

@@ -224,8 +224,19 @@ const Data = (() => {
     .filter((n) => !n.IsHidden && n.IsPublished !== false)
     .map((n) => ({ id: n.Id, ou, title: n.Title, at: n.StartDate || n.CreatedDate, pinned: !!n.IsPinned,
       text: Core.dropLeadingTitle(Core.stripHtml(n.Body && (n.Body.Html || n.Body.Text)), n.Title), html: (n.Body && n.Body.Html) || '',
-      files: (n.Attachments || []).map((x) => ({ id: x.FileId, name: x.FileName, size: x.Size })), attachments: (n.Attachments || []).length,
+      files: (n.Attachments || []).map((x) => ({ id: x.FileId, name: x.FileName, size: x.Size ?? x.FileSize })), attachments: (n.Attachments || []).length,
       href: `/d2l/le/news/${ou}/${n.Id}/view` })), o);
+
+  async function attachment(ou, newsId, fileId, signal) {
+    await init();
+    const path = Kit.attachmentUrl(ou, newsId, fileId);
+    if (!path) throw new ApiError(0, '', 'Invalid attachment address');
+    return run(async () => {
+      const response = await fetch(path, { credentials: 'include', signal, redirect: 'error' });
+      if (!response.ok) throw new ApiError(response.status, path);
+      return response.blob();
+    });
+  }
 
   const updates = (ou, o) => swr(`updates:${ou}`, 15 * MIN, async () => {
     const u = await get(le(`/${ou}/updates/myUpdates`));
@@ -288,8 +299,7 @@ const Data = (() => {
     ]);
   }
 
-  return { V, ApiError, get, paged, Cache, Prefs, swr, me, courses, toc, news, updates, grades, quizzes, deadlineKey, deadlines, semWindow, syncSemester,
+  return { V, ApiError, get, paged, Cache, Prefs, swr, me, courses, toc, news, attachment, updates, grades, quizzes, deadlineKey, deadlines, semWindow, syncSemester,
     beginVisit, setPolicy, clearSyncData, resetPreferences, get policy() { return policy; },
     isSignedOut: () => signedOut };
 })();
-

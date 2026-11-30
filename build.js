@@ -1,6 +1,6 @@
 // Concatenate src/ into dist/satchel.user.js (+ .meta.js, the header Tampermonkey checks for updates)
 const fs = require('fs');
-const pkg = { version: '0.3.0' };
+const pkg = { version: '0.3.1' };
 const REPO = 'https://github.com/indy39910/satchel';
 const header = `// ==UserScript==
 // @name         Satchel — fast Brightspace
@@ -19,7 +19,7 @@ const header = `// ==UserScript==
 // @noframes
 // ==/UserScript==
 `;
-const files = ['core', 'data', 'kit', 'course', 'calendar', 'search', 'courses', 'settings', 'ui', 'main'];
+const files = ['core', 'data', 'kit', 'attachments', 'course', 'calendar', 'search', 'courses', 'settings', 'ui', 'main'];
 const parts = files.map((f) => `// ---- src/${f}.js ----\n` + fs.readFileSync(`src/${f}.js`, 'utf8'));
 fs.mkdirSync('dist', { recursive: true });
 fs.writeFileSync('dist/satchel.user.js', header + '(function () {\n\'use strict\';\n' + parts.join('\n') + '\n})();\n');

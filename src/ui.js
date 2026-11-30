@@ -9,6 +9,11 @@ const UI = (() => {
   body{font:14px/1.45 Inter,ui-sans-serif,system-ui,"Segoe UI",Roboto,sans-serif}
   a{color:inherit;text-decoration:none} a:hover{color:var(--acc-ink)} button{font:inherit;color:inherit}
   :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+  h1[tabindex="-1"]:focus{outline:none}
+  .skip-link{position:fixed;top:8px;left:8px;z-index:20;transform:translateY(-150%)}
+  .skip-link:focus{transform:none}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+  @media(prefers-reduced-motion:reduce){.skel{animation:none!important} *{transition:none!important}}
   .h{font-family:"Space Grotesk",Inter,ui-sans-serif,system-ui,sans-serif;letter-spacing:-.01em}
   .app{display:flex;min-height:100vh}
   .side{flex:0 0 272px;background:var(--side);border-right:1px solid var(--line);padding:20px 14px;display:flex;flex-direction:column;gap:14px;position:sticky;top:0;height:100vh;overflow:auto}
@@ -20,7 +25,8 @@ const UI = (() => {
   .sem>button{width:100%;min-height:52px;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--ctl);border-radius:10px;background:#fff;cursor:pointer;text-align:left}
   .menu{position:absolute;z-index:10;top:58px;left:0;right:0;background:#fff;border:1px solid var(--ctl);border-radius:10px;box-shadow:0 10px 30px rgba(22,24,29,.14);padding:6px}
   .menu button{width:100%;min-height:44px;display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border:0;border-radius:8px;background:none;cursor:pointer;text-align:left}
-  .menu button[aria-selected=true]{background:var(--acc-soft);font-weight:600}
+  .sem ul{list-style:none;margin:0}
+  .menu button[aria-current=true],.menu button[aria-checked=true]{background:var(--acc-soft);font-weight:600}
   .hov:hover,.menu button:hover{background:#ECEBE5}
   .navl{display:flex;flex-direction:column;gap:2px}
   .side-search{width:100%;min-height:40px;padding:0 10px;gap:8px;border-color:var(--line);color:var(--mute)}
@@ -47,14 +53,16 @@ const UI = (() => {
   .search-info small,.search-enter{color:var(--mute);font-size:12px}.search-info .dot{width:8px;height:8px;margin-right:6px}
   .search-enter{display:none}.search-result[aria-selected=true] .search-enter{display:inline}
   .search-badge{width:44px;flex:none;padding:3px 0;border-radius:5px;text-align:center;font-size:12px;font-weight:600;background:var(--line2);color:var(--mute)}
-  .search-badge.news{background:var(--acc-soft);color:var(--acc-ink)}.search-badge.deadline,mark{background:var(--warn-soft);color:inherit}
+  #search-results{padding-bottom:10px}
+  .search-badge--news{background:var(--acc-soft);color:var(--acc-ink)}.search-badge--deadline,mark{background:var(--warn-soft);color:inherit}
   mark{border-radius:2px}
   .search-load:not(:empty){padding:8px 18px;display:flex;flex-wrap:wrap;gap:8px}
   .search-load .empty{width:100%;margin:0;padding:5px 0}
   .search-dialog footer{flex-wrap:wrap;gap:16px;background:var(--side);border:0;border-top:1px solid var(--line2);color:var(--mute);font-size:12px}
   .search-dialog footer span:last-child{margin-left:auto}
-  .grades-wrap{width:100%;max-width:1056px;margin:0 auto;padding:22px 28px 36px;display:grid;gap:16px}
-  .grades-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  .course-inner{width:100%;max-width:1160px;margin:0 auto;padding:28px 36px;overflow:auto}
+  .grades-wrap{display:grid;gap:16px}
+  .grades-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   .grades-summary .panel{padding:16px 18px}
   .grades-summary .sub,.grades-table small{font-size:12px;color:var(--mute);display:block}
   .grades-count{font-size:28px;display:block;margin-top:4px} .grades-count .sub{display:inline;font-size:15px;font-weight:500}
@@ -68,15 +76,32 @@ const UI = (() => {
   .grades-table tr:not(.grade-feedback){border-bottom:1px solid var(--line2)}
   .grade-feedback td{padding-top:0} .grade-feedback td>div{padding:12px 16px;background:var(--bg);border-radius:10px}
   .grades-empty{border-style:dashed;border-color:var(--ctl)}
-  main.calendar-page{padding:22px 28px 28px}
-  .wrap.calendar-wrap{max-width:none;gap:16px}
-  .calendar-wrap .top h1{margin:0 8px 0 0;min-width:210px}
+  .calendar-wrap{gap:16px}
+  .assessment-strip .due:first-of-type{background:var(--warn-soft);border-radius:8px}
+  .assessment-strip .due{grid-template-columns:minmax(135px,auto) minmax(0,1fr) auto}
+  .assessment-strip .note a,.assessment-strip .empty a{color:var(--acc-ink);text-decoration:underline}
+  .feedback-item{border-top:1px solid var(--line2);padding:10px 0}
+  .feedback-item .feedback-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .feedback-item .sub .dot{margin-right:6px;width:8px;height:8px}
+  .feedback-item .link{min-height:40px}
+  .feedback-detail{background:var(--bg);border-radius:8px;padding:12px;margin-top:8px;overflow-wrap:anywhere}
+  .feedback-detail img{max-width:100%}
+  .visit-summary{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap}
+  .visit-summary>div{flex:1;display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+  .visit-summary a,.visit-summary summary{color:var(--acc-ink);text-decoration:underline}
+  .visit-summary details>div{display:grid;gap:6px;margin-top:6px}
+  .visit-summary .visit-link{min-height:40px;display:inline-flex;align-items:center}
+  .visit-summary summary{cursor:pointer;min-height:40px;align-content:center}
+  .calendar-wrap .page-head h1{margin-right:8px;min-width:210px}
+  .calendar-wrap [data-a=cal-month]{min-width:44px;justify-content:center}
   .cal-switch{display:flex;padding:3px;background:var(--line2);border-radius:10px}
   .cal-switch .btn{border:0;background:none}
   .cal-switch button[aria-pressed=true]{background:var(--card);box-shadow:0 1px 3px #16181d20}
   .cal-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:16px;align-items:start}
   .cal-grid{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
-  .cal-row{display:grid;grid-template-columns:52px repeat(7,minmax(0,1fr))}
+  .cal-grid{--week-width:52px;--day-heading:26px;--day-padding:6px;--range-track:28px}
+  .cal-row{display:grid;grid-template-columns:var(--week-width) repeat(7,minmax(0,1fr))}
+  .cal-week-row{position:relative}
   .cal-row+.cal-row{border-top:1px solid var(--line2)}
   .cal-week,.cal-weekdays{background:var(--side);color:var(--mute);font-size:12px;font-weight:600}
   .cal-weekdays span,.cal-week{padding:9px 8px} .cal-week{text-align:center}
@@ -86,6 +111,7 @@ const UI = (() => {
   .cal-day[aria-pressed=true]{background:var(--acc-soft);box-shadow:inset 0 0 0 2px var(--acc)}
   .cal-day:focus-visible{outline-offset:-3px}
   .cal-day-head{display:flex;align-items:center;justify-content:space-between;gap:4px;width:100%;font-size:13px;font-weight:600}
+  .cal-week-row .cal-day-head{min-height:var(--day-heading);margin-bottom:calc(var(--range-lanes) * var(--range-track))}
   .cal-day-head small,.cal-chip>span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .cal-chip b{display:block;overflow:hidden;text-overflow:ellipsis}
   .cal-chip.window,.cal-chip.announcement{font-size:11px}
@@ -98,6 +124,12 @@ const UI = (() => {
   .cal-chip .dot{width:7px;height:7px;border-radius:2px}
   .cal-chip.deadline{background:var(--warn-soft);background:color-mix(in srgb,var(--course-color,var(--warn)) 13%,white);border-color:transparent}
   .cal-chip.announcement{border-style:dashed}
+  .cal-ranges{position:absolute;pointer-events:none;inset:calc(var(--day-padding) + var(--day-heading) + 4px) 0 auto var(--week-width);
+    display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:var(--range-track)}
+  .cal-range{margin:0 6px 4px;min-width:0;color:var(--ink);font-weight:600}
+  .cal-range.window{background:var(--side)}
+  .cal-range.continues-left{margin-left:1px;border-top-left-radius:0;border-bottom-left-radius:0}
+  .cal-range.continues-right{margin-right:1px;border-top-right-radius:0;border-bottom-right-radius:0}
   .cal-aside{display:grid;gap:14px}
   .cal-aside .panel{padding:16px 18px} .cal-aside .note{margin:4px 0 0;padding:0;border:0}
   .cal-event,.cal-suggestion{display:flex;gap:10px;align-items:flex-start;margin-top:10px;padding-top:10px;border-top:1px solid var(--line2)}
@@ -108,10 +140,10 @@ const UI = (() => {
   .cal-filter{display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer}
   .cal-filter span{flex:1}.cal-filter input{width:17px;height:17px;margin:0}
   .cal-key{display:grid;gap:6px;margin-top:8px;padding-top:10px;border-top:1px solid var(--line2);font-size:12px;color:var(--mute)}
-  .cal-key span{display:flex;align-items:center;gap:8px}.cal-key i{width:22px;height:14px}
+  .cal-key span{display:flex;align-items:center;gap:8px}.cal-key i{width:22px;height:14px;border-color:var(--line)}
   .cal-agenda-row{display:grid;grid-template-columns:115px 1fr;gap:16px;padding:12px 0;border-bottom:1px solid var(--line2)}
   .cal-agenda .cal-event{border:0;padding:0;margin:0 0 8px}
-  .wrap.manage-wrap{max-width:1120px;gap:20px}
+  .manage-wrap{gap:20px}
   .manage-search{min-height:44px;width:min(280px,100%);border:1px solid var(--ctl);border-radius:9px;padding:8px 12px;font:inherit;background:var(--card)}
   .manage-group+.manage-group{margin-top:16px}
   .manage-group summary{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;list-style:none}
@@ -137,11 +169,12 @@ const UI = (() => {
   .manage-menu button{min-height:40px}.manage-menu .lbl{padding:7px 10px 3px;font-size:11px}
   .manage-menu button[aria-current=true]{background:var(--acc-soft);font-weight:600}
   .manage-list .manage-code{font-size:13px}
-  .wrap.settings-wrap{max-width:820px;gap:18px}
+  .settings-wrap{gap:18px}.settings-wrap>.panel{width:100%;max-width:820px}
   .settings-wrap .panel{display:grid;gap:12px;padding:18px 22px}
   .settings-wrap h2{font-size:16px}
   .settings-wrap p{margin:0}
   .settings-name{display:grid;gap:6px;max-width:450px}
+  .settings-name .row-gap{flex-wrap:nowrap}.settings-name input{min-width:0;flex:1}
   .settings-wrap input[type=text],.settings-wrap select{min-height:42px;padding:0 12px;border:1px solid var(--ctl);border-radius:9px;font:inherit;background:var(--card);color:var(--ink)}
   .settings-course{display:grid;grid-template-columns:minmax(145px,1fr) minmax(145px,220px) 74px 40px;gap:10px;align-items:center;
     min-height:52px;border-top:1px solid var(--line2)}
@@ -149,7 +182,7 @@ const UI = (() => {
   .settings-course label,.sync-option{display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer}
   .settings-course input,.sync-option input{width:17px;height:17px;accent-color:var(--acc);margin:0}
   .sync-option{padding:0 8px;border-radius:8px}
-  .sync-option:hover{background:var(--side)}.sync-option span{flex:1}
+  .sync-option:hover{background:var(--side)}.sync-option small{display:block}
   .settings-actions{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
   .settings-wrap .danger{border-color:var(--bad);color:var(--bad)}
   .settings-confirm{padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--side);display:grid;gap:8px}
@@ -158,34 +191,33 @@ const UI = (() => {
   .settings-shortcut-label{margin-bottom:4px;font-weight:500}
   @media(max-width:940px){.settings-course{grid-template-columns:minmax(130px,1fr) minmax(130px,1fr) 56px 40px}}
   @media(max-width:1120px){.manage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  @media(max-width:1120px){.cal-layout{grid-template-columns:minmax(0,1fr)}.cal-aside{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}}
+  @media(max-width:1280px){.cal-layout{grid-template-columns:minmax(0,1fr)}.cal-aside{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}}
   .crs{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border-radius:8px}
   .crs.on{background:var(--acc-soft)} .crs.on b{font-weight:600}
   .dot{width:10px;height:10px;border-radius:3px;flex:none;display:inline-block}
   .crs .t{flex:1;min-width:0;display:flex;flex-direction:column} .crs .t b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .crs .t small{font-size:12px;color:var(--mute)}
   .badge{font-size:12px;font-weight:600;color:var(--acc-ink);background:#DCEDEA;border-radius:999px;padding:1px 8px}
-  .foot{margin-top:auto;border-top:1px solid var(--line);padding:12px 6px 0;display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--mute)}
+  .foot{margin-top:auto;border-top:1px solid var(--line);padding:12px 10px 0;display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--mute)}
   .foot .row{display:flex;align-items:center;justify-content:space-between;gap:8px}
   .btn{min-height:40px;padding:0 14px;border:1px solid var(--ctl);border-radius:9px;background:#fff;cursor:pointer;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-  .btn:hover{color:inherit;background:#FBFAF7} .btn[disabled]{opacity:.5;cursor:default}
-  .btn.sm{min-height:34px;padding:0 10px;font-size:12px}
+  .btn:hover{color:inherit;background:#FBFAF7} .btn[disabled],.btn[aria-disabled=true]:not(.done){opacity:.5;cursor:default}
+  .btn.sm{min-height:40px;padding:0 10px;font-size:12px}
   .btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600} .btn.pri:hover{background:var(--acc-ink)}
   .btn.ghost{border-color:transparent;background:none;color:var(--acc-ink)}
   .btn.done{background:var(--ok-soft);border-color:var(--ok-soft);color:var(--ok)}
-  .link{color:var(--acc-ink);font-weight:500;border:0;background:none;cursor:pointer;min-height:36px;padding:0;display:inline-flex;align-items:center}
+  .link{color:var(--acc-ink);font-weight:500;border:0;background:none;cursor:pointer;min-height:40px;padding:0;display:inline-flex;align-items:center;gap:4px}
   .row-gap{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
   main{flex:1;min-width:0}
-  main.home{padding:28px 36px 48px}
-  .wrap{max-width:1160px;margin:0 auto;display:flex;flex-direction:column;gap:26px}
-  .top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
-  .top h1{margin:4px 0 0;font-size:28px;font-weight:600}
+  .page{max-width:1160px;margin:0 auto;padding:28px 36px;display:flex;flex-direction:column;gap:26px}
+  .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
+  .page-head h1{margin:4px 0 0;font-size:28px;font-weight:600}
   .sub{font-size:13px;color:var(--mute)} small.sub{font-size:12px}
   h2{margin:0;font-size:15px;font-weight:600}
-  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+  .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px;transition:border-color .12s}
   a.card:hover{border-color:var(--ctl);color:inherit}
-  .card .c{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mute)}
+  .card .c{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mute)}.card .c .course-label{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .card .m{font-weight:600;font-size:15px;line-height:1.3}
   .card .d{font-size:13px;color:var(--mute)}
   .card .cta{margin-top:auto;font-size:13px;color:var(--acc-ink);font-weight:500}
@@ -229,7 +261,7 @@ const UI = (() => {
   .search{display:flex;align-items:center;gap:8px;min-height:42px;padding:0 12px;border:1px solid var(--ctl);border-radius:9px;color:var(--mute)}
   .search:focus-within{box-shadow:0 0 0 2px var(--acc)} .search input{border:0;outline:0;flex:1;font:inherit;background:none;color:var(--ink)}
   .chips{display:flex;flex-wrap:wrap;gap:6px}
-  .chip-b{min-height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--ctl);background:#fff;font-size:12px;font-weight:500;cursor:pointer}
+  .chip-b{min-height:40px;padding:0 12px;border-radius:999px;border:1px solid var(--ctl);background:#fff;font-size:12px;font-weight:500;cursor:pointer}
   .chip-b.on{background:var(--ink);border-color:var(--ink);color:#fff}
   .tree{display:flex;flex-direction:column;gap:1px}
   .tr{display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 8px;border:0;border-radius:7px;background:none;cursor:pointer;text-align:left;width:100%}
@@ -245,18 +277,41 @@ const UI = (() => {
   .pv-box.text{align-items:stretch;justify-content:flex-start;text-align:left;overflow:auto} .pv-box pre{margin:0;font:12.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap}
   .csv{border-collapse:collapse;font-size:13px} .csv td,.csv th{border:1px solid var(--line2);padding:4px 8px;text-align:left;white-space:nowrap} .csv th{background:var(--side)}
   .dlbar{display:flex;align-items:center;gap:12px}
+  [hidden]{display:none!important}
+  .tree-pane[aria-label="Announcement list"]{padding-inline:12px}
+  .breadcrumb ol{display:flex;align-items:center;gap:6px;list-style:none;margin:0;padding:0}.breadcrumb li+li::before{content:'›';margin-right:6px}
+  .course-download{position:relative}.course-download summary{cursor:pointer}.course-download .menu{top:44px;left:auto;min-width:175px}
+  .pv-missing{margin:auto;max-width:420px;text-align:center}.pv-missing .row-gap{justify-content:center}
   .mod-list{display:flex;flex-direction:column;gap:2px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 16px}
   .reader .ann-html{max-width:720px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px 26px;font-size:15px;line-height:1.6;overflow-wrap:anywhere}
   .ann-html a{color:var(--acc-ink);text-decoration:underline} .ann-html img{max-width:100%;height:auto} .ann-html table{border-collapse:collapse} .ann-html td,.ann-html th{border:1px solid var(--line2);padding:4px 8px}
-  .due-wrap{max-width:1000px;width:100%;margin:0 auto;padding:22px 28px 40px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+  .attachment-panel{max-width:720px;margin-top:16px}
+  .attachment-panel h3{margin:0;font-size:15px}
+  .attachment-entry{border-top:1px solid var(--line2)}
+  .attachment-row{display:flex;align-items:center;gap:8px;padding:4px 0}
+  .attachment-row .file{flex:1;min-width:0;width:auto;margin:0;color:inherit;text-align:left}
+  .attachment-row .file[aria-pressed=true]{background:var(--acc-soft)}
+  .attachment-row .n{overflow-wrap:anywhere;white-space:normal}
+  .attachment-error a{color:var(--acc-ink);text-decoration:underline}
+  .attachment-preview{margin-top:12px;border-top:1px solid var(--line2);padding-top:12px;overflow-wrap:anywhere}
+  .attachment-preview img,.attachment-preview video{display:block;max-width:100%;max-height:65vh;margin-top:8px}
+  .attachment-preview iframe.pv-frame{height:65vh;min-height:280px;margin-top:8px}
+  .attachment-preview pre{white-space:pre-wrap}
+  .attachment-preview a{color:var(--acc-ink);text-decoration:underline}
+  .due-wrap{display:flex;flex-direction:column;gap:14px}
+  .due-group+.due-group{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+  .due-actions{display:grid;grid-template-columns:112px auto;align-items:center;justify-items:start;gap:8px}
   .due-row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:14px;align-items:center;min-height:60px;padding:8px 0;border-top:1px solid var(--line2)}
   .due-row:first-of-type{border-top:0}
   .date{text-align:center;line-height:1.1} .date span{display:block;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase} .date b{font-size:22px;font-weight:600}
-  details.panel summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
+  details.panel summary{cursor:pointer;min-height:40px;display:flex;align-items:center}
+  .page a:not(.card,.due,.file,.search-result),.cal-event a,.cal-suggestion a,.course-inner .panel>a,.settings-course>a,.attachment-preview a{display:inline-flex;align-items:center;min-height:40px}
+  .settings-course select{appearance:none;padding-right:28px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%235B616E'/%3E%3C/svg%3E") no-repeat right 8px center}
   `;
 
-  const S = { semKey: null, semOpen: false, open: new Set(), syncing: null, error: null, signedOut: false, vm: null, route: { view: 'home' } };
-  let side, main, timer = null, viewRevision = 0;
+  const S = { semKey: null, semOpen: false, shortcuts: true, open: new Set(), syncing: null, error: null, signedOut: false, vm: null, route: { view: 'home' } };
+  let side, main, live, headingRoute, timer = null, viewRevision = 0, renderRevision = 0;
+  let lastVisit = null, homeShownAt = null, dismissed = false;
   const pages = { calendar: CalendarView, courses: CoursesView, settings: SettingsView };
   const nav = [['home', 'Home'], ...Object.entries(pages).map(([key, page]) => [key, page.title])];
   let chordUntil = 0;
@@ -332,9 +387,28 @@ const UI = (() => {
     const newBy = {}; for (const f of newFiles) newBy[f.course.id] = (newBy[f.course.id] || 0) + 1;
 
     const calendarAdds = await Data.Prefs.get('calendarAdds', {});
+    const done = new Set(await Data.Prefs.get('doneItems', []));
+    const next = Core.nextAssessments([...(dl || []), ...Object.values(calendarAdds).filter((item) => byId[item.ou])],
+      today, { done, hidden });
+    const suggested = Core.findDatesInAnnouncements(allNews, week1, dl || []).filter((item) => !Object.hasOwn(calendarAdds, Core.calendarId(item))).length;
+    const seenFeedback = new Set(await Data.Prefs.get('seenFeedback', []));
+    const feedback = (dl || []).filter((item) => item.kind === 'assignment' && item.hasFeedback)
+      .map((item) => ({ ...item, key: Core.doneKey(item), course: byId[item.ou] })).reverse();
+    const counts = await Promise.all(visible.map(async (course) => {
+      const saved = await Data.Cache.getRec('updates:' + course.id);
+      const visibleCount = feedback.filter((item) => item.course.id === course.id).length;
+      return { course, count: Math.max(0, (saved?.v?.feedback || 0) - visibleCount) };
+    }));
+    const moreFeedback = counts.filter(({ count }) => count > 0);
+    const gradePairs = route.view === 'home' ? await Promise.all(visible.map(async (course) => {
+      const saved = await Data.Cache.getRec('grades:' + course.id);
+      return saved?.v?.available ? [[course.id, saved.v.rows]] : [];
+    })) : [];
+    const cachedGrades = Object.fromEntries(gradePairs.flat());
     return { today, week, week1, isCurrent, sems, semesters, curKey, sem: effective, visible, byId, allById, pinned, hidden, overrides,
       first: displayName || me?.value?.first || '', brightspaceName: me?.value?.first || '', displayName, noCoursesSaved: !c.value,
-      cards, deadlines: dl, groups: dl ? Core.groupDeadlines(dl, today) : null, allNews, calendarAdds,
+      cards, deadlines: dl, groups: dl ? Core.groupDeadlines(dl, today) : null, allNews, calendarAdds, next, suggested,
+      feedback, moreFeedback, seenFeedback, cachedGrades, newFileCount: newFiles.length,
       news: allNews.slice(0, 8), seen, newFiles: newFiles.sort((a, b) => (b.modified || '').localeCompare(a.modified || '')).slice(0, 8),
       unseenBy, newBy, syncedAt: c.at, loading: trees.some((t) => !t) };
   }
@@ -347,31 +421,32 @@ const UI = (() => {
     const count = (vm.deadlines || []).filter((d) => Core.intersectsDays(d, monday, Core.addDays(monday, 6))).length;
     return `<div class="brand"><span class="logo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><path d="M4 8h16v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M9 8V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg></span><span class="h">Satchel</span></div>
       <div class="sem">
-        <button data-a="sem" aria-haspopup="listbox" aria-expanded="${S.semOpen}"><span><span class="lbl" style="display:block;font-size:11px">Semester</span><b>${esc(s.label)}</b></span><span aria-hidden="true">▾</span></button>
-        ${S.semOpen ? `<div class="menu" role="listbox" aria-label="Semesters">${vm.semesters.filter((x) => x.courses.length || x.key === s.key).map((x) => `<button role="option" data-a="pick" data-k="${esc(x.key)}" aria-selected="${x.key === s.key}"><span>${esc(x.label)}</span><small style="color:var(--mute)">${x.courses.filter((course) => !vm.hidden.has(course.id)).length}</small></button>`).join('')}</div>` : ''}
+        <button data-a="sem" aria-expanded="${S.semOpen}" ${S.semOpen ? 'aria-controls="semester-options"' : ''}><span><span class="lbl" style="display:block;font-size:11px">Semester</span><b>${esc(s.label)}</b></span><span aria-hidden="true">▾</span></button>
+        ${S.semOpen ? `<ul class="menu" id="semester-options">${vm.semesters.filter((x) => x.courses.length || x.key === s.key).map((x) => `<li><button data-a="pick" data-k="${esc(x.key)}" ${x.key === s.key ? 'aria-current="true"' : ''}><span>${esc(x.label)}</span><small style="color:var(--mute)">${x.courses.filter((course) => !vm.hidden.has(course.id)).length}</small></button></li>`).join('')}</ul>` : ''}
       </div>
       <button class="btn side-search" data-a="search" aria-haspopup="dialog" aria-keyshortcuts="Control+K"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
-      <div class="navl primary">${nav.map(([view, label]) => {
+        <div class="navl primary">${nav.map(([view, label]) => {
         const active = S.route.view === view;
-        return `<a class="crs hov${active ? ' on' : ''}" href="#/${view === 'home' ? '' : view}" ${active ? 'aria-current="page"' : ''}><span class="t"><b>${label}</b></span>${view === 'calendar' && count ? `<span class="pill warn">${count} this week</span>` : ''}</a>`;
+        return `<a class="crs hov${active ? ' on' : ''}" href="#/${view === 'home' ? '' : view}" ${active ? 'aria-current="page"' : ''}><span class="t"><b>${label}</b></span>${view === 'calendar' && count ? `<span class="pill warn"><span aria-hidden="true">${count} this week</span><span class="sr-only">${count} due this week</span></span>` : ''}</a>`;
       }).join('')}</div>
       <div class="navl">
         <div class="lbl" style="padding:0 10px 6px">Courses · ${esc(s.short)}</div>
-        ${courses.map((c) => { const n = (vm.unseenBy[c.id] || 0) + (vm.newBy[c.id] || 0);
-          return `<a class="crs hov${curOu === c.id ? ' on' : ''}" href="#/course/${c.id}" ${curOu === c.id ? 'aria-current="page"' : ''}><span class="dot" style="background:${c.color}" aria-hidden="true"></span><span class="t"><b>${esc(c.name)}</b><small>${esc(c.code)}</small></span>${n ? `<span class="badge" aria-label="${n} new">${n}</span>` : ''}</a>`; }).join('')}
+        ${courses.map((c) => { const news = vm.unseenBy[c.id] || 0, files = vm.newBy[c.id] || 0;
+          const status = [news && `${news} new ${news === 1 ? 'announcement' : 'announcements'}`, files && `${files} new ${files === 1 ? 'file' : 'files'}`].filter(Boolean).join(', ');
+          return `<a class="crs hov${curOu === c.id ? ' on' : ''}" href="#/course/${c.id}" ${curOu === c.id ? 'aria-current="page"' : ''}><span class="dot" style="background:${c.color}" aria-hidden="true"></span><span class="t"><b>${esc(c.name)}</b><small>${esc(c.code)}</small></span>${status ? `<span class="badge" aria-hidden="true">${news + files}</span><span class="sr-only">${status}</span>` : ''}</a>`; }).join('')}
       </div>
       <div class="foot">
-        <div class="row"><span>${S.syncing ? `Syncing ${S.syncing.done} of ${S.syncing.total}…` : vm.syncedAt ? `Synced ${Kit.ago(vm.syncedAt)}` : ''}</span><button class="btn sm" data-a="refresh" ${S.syncing ? 'disabled' : ''}>Refresh</button></div>
-        <a href="/d2l/home" style="color:var(--acc-ink);font-weight:500">Open Brightspace ↗</a>
+        <div class="row"><span data-sync-text>${S.syncing ? 'Syncing…' : vm.syncedAt ? `Synced ${Kit.ago(vm.syncedAt)}` : ''}</span><button class="btn sm" data-a="refresh" aria-disabled="${!!S.syncing}">Refresh</button></div>
+        <a class="link" href="/d2l/home">Open in Brightspace ${Kit.outGlyph}</a>
       </div>`;
   }
 
   // ---------- home ----------
   function weekCards(vm) {
-    return `<section aria-labelledby="tw"><div class="ph" style="margin-bottom:6px"><h2 id="tw">${vm.isCurrent && vm.week ? `Week ${vm.week} in your courses` : 'Your courses'}</h2></div>
+    return `<section aria-labelledby="tw"><div class="ph" style="margin-bottom:6px"><h2 id="tw">${vm.isCurrent && vm.week ? (vm.cards.some((card) => card.kind === 'recent') ? 'This week' : `Week ${vm.week} in your courses`) : 'Your courses'}</h2></div>
       <div class="cards">${vm.cards.map((k) => {
-        const c = k.course, head = `<span class="c"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span>${esc(c.code)} · ${esc(c.name)}</span>`;
-        if (k.kind === 'loading') return `<div class="card">${head}<div class="skel" style="height:48px"></div></div>`;
+        const c = k.course, head = `<span class="c"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span><span class="course-label">${esc(c.code)} · ${esc(c.name)}</span></span>`;
+        if (k.kind === 'loading') return `<div class="card" aria-busy="true">${head}<div class="skel" style="height:48px"></div></div>`;
         if (k.kind === 'week') return `<a class="card" href="#/course/${c.id}/content/m:${k.mod.id}">${head}<span class="m">${esc(Kit.cleanTitle(k.mod.title))}</span>
           <span class="d">${esc(Kit.range(k.mod.start, k.mod.end))}${k.files ? ` · ${k.files} file${k.files > 1 ? 's' : ''}` : ''}</span><span class="cta">Open week →</span></a>`;
         if (k.kind === 'gap') return `<a class="card" href="#/course/${c.id}">${head}<span class="m">No Week ${vm.week} module</span>
@@ -388,11 +463,11 @@ const UI = (() => {
     const status = d.kind === 'assignment' && d.statusKnown ? (d.submitted ? `<span class="chip ok">Submitted ✓</span>` : `<span class="chip warn">Not submitted</span>`) : `<span class="sub">${esc(Core.relDays(vm.today, d.day))}</span>`;
     return `<a class="due hov" href="${esc(Kit.safeHref(d.href))}" target="_blank" rel="noopener">
       <span class="w" style="color:${d.day <= Core.addDays(vm.today, 3) ? 'var(--warn)' : 'var(--ink)'}">${esc(Core.fmtDay(d.day))}<br><span style="font-weight:500;color:var(--mute)">${esc(when)}</span></span>
-      <span style="min-width:0"><span class="tt">${esc(d.title)}</span><span class="mt"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span>${esc(c.name)} · ${esc(what)}</span></span>${status}</a>`;
+      <span style="min-width:0"><span class="tt">${esc(d.title)}</span><span class="mt"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span>${esc(c.name)} · ${esc(what)}</span></span>${status}${Kit.blankNote}</a>`;
   }
 
   function duePanel(vm) {
-    if (!vm.groups) return `<section class="panel" aria-labelledby="due"><div class="ph"><h2 id="due">Due in the next 14 days</h2></div><div class="skel"></div></section>`;
+    if (!vm.groups) return `<section class="panel" aria-labelledby="due" aria-busy="true"><div class="ph"><h2 id="due">Due in the next 14 days</h2></div><div class="skel"></div></section>`;
     const g = vm.groups, block = (label, items, color) => items.length ? `<div class="grp"><div class="lbl" style="color:${color || 'var(--mute)'}">${label}</div>${items.map((d) => dueRow(vm, d)).join('')}</div>` : '';
     const body = block('Past due date · not submitted', g.past, 'var(--bad)') + block('This week', g.week, 'var(--warn)') + block('Next 14 days', g.soon);
     const shown = g.past.length + g.week.length + g.soon.length;
@@ -409,7 +484,7 @@ const UI = (() => {
         return `<button class="ann hov" data-a="news" data-id="${n.id}" aria-expanded="${open}"><span class="u" role="img" aria-label="${unseen ? 'Unread' : 'Seen'}" style="background:${unseen ? 'var(--acc)' : 'var(--ctl)'}"></span>
           <span style="min-width:0;flex:1"><span style="display:block;font-weight:${unseen ? 600 : 500}">${esc(n.title)}</span>${open ? '' : `<span class="pv">${esc(n.text.slice(0, 220))}</span>`}
           <span class="meta">${esc(c.name || '')} · ${esc(Core.relDays(vm.today, Core.dayKey(n.at)).replace(/^in /, ''))}</span></span></button>
-          ${open ? `<div class="ann-body">${esc(n.text.slice(0, 1200))}${n.text.length > 1200 ? '…' : ''}<div style="margin-top:8px"><a href="#/course/${n.ou}/news/${n.id}" style="color:var(--acc-ink);font-weight:500">Read in full →</a></div></div>` : ''}`; }).join('')
+          ${open ? `<div class="ann-body">${esc(n.text.slice(0, 1200))}${n.text.length > 1200 ? '…' : ''}<div style="margin-top:8px"><a class="link" href="#/course/${n.ou}/news/${n.id}" aria-label="Read ${esc(n.title)} in full">Read in full <span aria-hidden="true">→</span></a></div></div>` : ''}`; }).join('')
         : `<p class="empty">No announcements this semester.</p>`}</section>`;
   }
 
@@ -419,40 +494,182 @@ const UI = (() => {
         : `<p class="empty">Nothing new. Files added to your courses from now on will show up here.</p>`}</section>`;
   }
 
+  function feedbackPanel(vm) {
+    if (!vm.feedback.length && !vm.moreFeedback.length) return '';
+    const rows = vm.feedback.map((item, i) => {
+      const open = S.open.has('feedback:' + item.key);
+      const detail = item.feedbackHtml || item.feedbackText;
+      return `<div class="feedback-item"><div class="feedback-row"><div><strong>${esc(item.title)}</strong>
+        ${!vm.seenFeedback.has(item.key) ? ' <span class="pill ok">New</span>' : ''}
+        <div class="sub"><span class="dot" aria-hidden="true" style="background:${item.course.color}"></span>${esc(item.course.name)}${item.score != null ? ' · Score ' + esc(item.score) : ''}</div>
+        </div><button type="button" class="btn" data-a="feedback" data-i="${i}" aria-expanded="${open}" aria-controls="feedback-detail-${i}">Read</button></div>
+        <a class="link" href="${esc(Kit.safeHref(item.href))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a>
+        <div class="feedback-detail" id="feedback-detail-${i}" ${open ? '' : 'hidden'}>
+        ${open && detail ? `<div data-feedback-body="${i}"></div>` : '<p class="sub">No written feedback is available here.</p>'}</div></div>`;
+    }).join('');
+    const more = vm.moreFeedback.map(({ course, count }) => `<div class="feedback-item"><div class="feedback-row">
+      <span class="sub"><span class="dot" aria-hidden="true" style="background:${course.color}"></span>${esc(course.name)}</span>
+      <a class="link" href="${esc(Kit.safeHref(course.homeUrl))}" target="_blank" rel="noopener">${count} more in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>`).join('');
+    return `<section class="panel" aria-labelledby="feedback"><div class="ph"><h2 id="feedback">Feedback</h2></div>
+      ${rows}${more}<p class="note">Brightspace still counts feedback as unread until you open it there.</p></section>`;
+  }
+
   function home(vm) {
     const hr = Number(new Intl.DateTimeFormat('en-GB', { timeZone: Core.TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
     const greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
     const dateLine = new Intl.DateTimeFormat('en-GB', { timeZone: Core.TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
-    return `<div class="wrap">
+    return `<div class="page">
       ${S.signedOut ? `<div class="banner" role="alert"><b>You've been signed out of Brightspace.</b><span style="flex:1">Sign in on the usual NYP page, then come back.</span><a class="btn" href="/d2l/home">Sign in</a></div>` : ''}
       ${S.error ? `<div class="banner" role="status"><span style="flex:1">${esc(S.error)}</span><button class="btn sm" data-a="refresh">Retry</button></div>` : ''}
-      <header class="top"><div><div class="sub">${esc(dateLine)}${vm.week && vm.week > 0 ? ` · Week ${vm.week} of ${esc(vm.sem.short)}` : vm.isCurrent ? '' : ` · ${esc(vm.sem.label)}`}</div>
-        <h1 class="h">${esc(greet)}${vm.first ? `, ${esc(vm.first)}` : ''}</h1></div></header>
+      ${Kit.pageHead(dateLine + (vm.week > 0 ? ` · Week ${vm.week} of ${vm.sem.short}` : vm.isCurrent ? '' : ` · ${vm.sem.label}`), greet + (vm.first ? `, ${vm.first}` : ''))}
+      ${visitSummary(vm)}
       ${vm.noCoursesSaved ? '<section class="panel"><h2>No courses saved yet</h2><p class="sub">Use Refresh to read your courses from Brightspace.</p><button class="btn pri" data-a="refresh">Refresh</button></section>' : ''}
-      ${S.syncing && vm.loading ? `<div class="panel"><div class="ph"><h2>Getting your courses ready</h2><span class="sub">${S.syncing.done} of ${S.syncing.total}</span></div><div class="bar"><i style="width:${Math.round(100 * S.syncing.done / S.syncing.total)}%"></i></div><p class="note">This first sync reads every course once. After that, Satchel opens instantly and refreshes in the background.</p></div>` : ''}
+      ${S.syncing && vm.loading ? `<div class="panel" data-sync-panel><div class="ph"><h2>Getting your courses ready</h2><span class="sub" data-sync-count></span></div>${Kit.progressBar('Course sync')}<p class="note">This first sync reads every course once. After that, Satchel opens instantly and refreshes in the background.</p></div>` : ''}
+      ${assessmentStrip(vm)}
       ${weekCards(vm)}
-      <div class="grid"><div>${duePanel(vm)}</div><div style="display:flex;flex-direction:column;gap:24px">${newsPanel(vm)}${filesPanel(vm)}</div></div>
+      <div class="grid"><div>${duePanel(vm)}</div><div style="display:flex;flex-direction:column;gap:24px">${newsPanel(vm)}${feedbackPanel(vm)}${filesPanel(vm)}</div></div>
     </div>`;
   }
 
+  function visitSummary(vm) {
+    if (!lastVisit || dismissed) return '';
+    const feedbackCount = vm.feedback.filter((item) => !vm.seenFeedback.has(item.key)).length +
+      vm.moreFeedback.reduce((total, item) => total + item.count, 0);
+    const changes = Core.sinceLastVisit(lastVisit, {
+      news: vm.allNews, newFileCount: vm.newFileCount, deadlines: vm.deadlines, grades: vm.cachedGrades, feedbackCount,
+    });
+    if (!changes) return '';
+    const count = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's');
+    const jump = (target, label) => `<a class="visit-link" href="#${target}" data-a="visit-jump" data-k="${target}">${label}</a>`;
+    const gradeLink = ({ ou, count: released }, label) => `<a class="visit-link" href="#/course/${encodeURIComponent(ou)}/grades">${esc(label || vm.byId[ou].name + ' · ' + count(released, 'grade'))}</a>`;
+    const links = [
+      changes.announcements && jump('ann', count(changes.announcements, 'announcement')),
+      changes.files && jump('nf', count(changes.files, 'file')),
+      changes.deadlines && `<a class="visit-link" href="#/calendar">${count(changes.deadlines, 'new deadline')}</a>`,
+      changes.grades === 1 || changes.gradeCourses.length === 1 ? gradeLink(changes.gradeCourses[0], count(changes.grades, 'grade')) :
+        changes.grades && `<details><summary>${count(changes.grades, 'grade')}</summary><div>${changes.gradeCourses.map((entry) => gradeLink(entry)).join('')}</div></details>`,
+      changes.feedback && jump('feedback', count(changes.feedback, 'feedback item')),
+    ].filter(Boolean);
+    if (!links.length) return '';
+    const day = Core.fmtDay(Core.dayKey(lastVisit.at)), time = Core.timeSGT(lastVisit.at);
+    return `<section class="panel visit-summary" aria-label="Since you were last here"><div><strong>Since ${esc(day)}, ${esc(time)}:</strong>
+      ${links.join('<span aria-hidden="true">·</span>')}${S.syncing ? '<span class="sub">Checking for more…</span>' : ''}</div>
+      <button class="btn" data-a="visit-dismiss">Dismiss</button></section>`;
+  }
+
+  async function saveVisit(vm = S.vm) {
+    if (!vm || vm.noCoursesSaved || !vm.deadlines) return;
+    const at = Date.now();
+    const baseline = lastVisit;
+    const visible = vm.sems.flatMap((semester) => semester.courses).filter((course) => !vm.hidden.has(course.id));
+    const [deadlineRecords, gradeRecords] = await Promise.all([
+      Promise.all(vm.sems.filter((semester) => semester.key !== vm.sem.key).map((semester) => Data.Cache.getRec(Data.deadlineKey(semester)))),
+      Promise.all(visible.filter((course) => !vm.byId[course.id]).map(async (course) => {
+        const saved = await Data.Cache.getRec('grades:' + course.id);
+        return saved?.v?.available ? [[course.id, saved.v.rows.map((row) => String(row.id))]] : [];
+      })),
+    ]);
+    if (lastVisit !== baseline) return;
+    const oldDeadlines = (baseline?.deadlineIds || []).filter((id) => !vm.visible.some((course) => id.startsWith(course.id + '|')));
+    const saved = deadlineRecords.flatMap((record) => record?.v || []).filter((item) => !vm.hidden.has(Number(item.ou)));
+    const displayedGrades = Object.fromEntries(Object.entries(vm.cachedGrades).map(([ou, rows]) => [ou, rows.map((row) => String(row.id))]));
+    lastVisit = { at, deadlineIds: [...new Set([...oldDeadlines, ...[...vm.deadlines, ...saved].map(Core.calendarId)])], gradeIds: {
+      ...baseline?.gradeIds, ...Object.fromEntries(gradeRecords.flat()), ...displayedGrades,
+    } };
+    await Data.Prefs.set('lastVisit', lastVisit);
+  }
+
+  function leaveHome() {
+    if (homeShownAt !== null && Date.now() - homeShownAt >= 5000 && !dismissed) saveVisit();
+    homeShownAt = null;
+    dismissed = false;
+  }
+
+  function assessmentStrip(vm) {
+    const items = vm.next.map((item) => {
+      const course = vm.byId[item.ou], announcement = item.sourceNewsId != null;
+      const href = announcement ? `#/course/${course.id}/news/${encodeURIComponent(item.sourceNewsId)}` : Kit.safeHref(item.href);
+      return `<a class="due hov" href="${esc(href === '#' ? '#/course/' + course.id + '/due' : href)}" ${!announcement && href !== '#' ? 'target="_blank" rel="noopener"' : ''}>
+        <span class="w">${esc(item.when)}</span><span><span class="tt">${esc(item.title)}</span><span class="mt">
+        <span class="dot" style="background:${course.color}" aria-hidden="true"></span>${esc(course.code)}</span></span>
+        <span class="sub">${announcement ? 'From announcement' : 'Brightspace'}</span>${!announcement && href !== '#' ? Kit.blankNote : ''}</a>`;
+    }).join('');
+    const dates = vm.suggested ? `<p class="note">${vm.suggested} ${vm.suggested === 1 ? 'date' : 'dates'} found in announcements · <a href="#/calendar">Review on Calendar →</a></p>` : '';
+    return `<section class="panel assessment-strip" aria-labelledby="assessments"><div class="ph"><h2 id="assessments">Next assessment</h2></div>
+      ${items || '<p class="empty">Nothing dated yet.</p>'}${dates}</section>`;
+  }
+
   // ---------- render ----------
-  const ctx = { get route() { return S.route; }, navigate, refresh: () => later() };
+  function focusHeading() {
+    const target = main.querySelector('h1') || main;
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+  }
+
+  function preserveFocus(region, update, fallback = focusHeading) {
+    const before = document.activeElement;
+    const inside = before !== region && region.contains(before);
+    const { a, id, k, i } = before.dataset;
+    const href = before.getAttribute('href');
+    const selection = before.selectionStart == null ? null : [before.selectionStart, before.selectionEnd, before.selectionDirection];
+    const r = update();
+    if (!inside || before.isConnected || document.activeElement !== document.body) return r;
+    const candidates = region.querySelectorAll('[data-a], [id], a[href], [data-sem], [tabindex]');
+    const match = [...candidates].find((node) => {
+      if (before.id) return node.id === before.id;
+      if (a) return node.dataset.a === a && node.dataset.id === id && node.dataset.k === k &&
+        (id || k || node.dataset.i === i) && node.tagName === before.tagName && node.getAttribute('name') === before.getAttribute('name') &&
+        (!before.matches('input[type=radio]') || node.value === before.value);
+      return href && href === node.getAttribute('href');
+    });
+    if (match && !match.disabled && match.getClientRects().length) {
+      match.focus({ preventScroll: true });
+      if (selection && match.selectionStart != null) match.setSelectionRange(...selection);
+    } else fallback(before);
+    return r;
+  }
+
+  const announce = (message) => { live.textContent = message; };
+  function paintSync() {
+    if (!S.syncing) return;
+    const { done, total } = S.syncing;
+    const text = total ? `${done} of ${total}` : 'Syncing…';
+    const footer = side.querySelector('[data-sync-text]');
+    if (footer) footer.textContent = total ? 'Syncing ' + text : text;
+    const progressPanel = main.querySelector('[data-sync-panel]');
+    if (progressPanel) {
+      progressPanel.querySelector('[data-sync-count]').textContent = text;
+      Kit.updateProgress(progressPanel.querySelector('.bar'), done, total);
+    }
+  }
+
+  const ctx = { get route() { return S.route; }, navigate, refresh: () => later(), preserveFocus, announce };
   async function render() {
     const vm = S.vm; if (!vm) return;
-    const route = S.route;
-    side.innerHTML = sidebar(vm);
+    const route = S.route, revision = ++renderRevision;
+    preserveFocus(side, () => { side.innerHTML = sidebar(vm); }, (before) =>
+      side.querySelector(before.closest('.sem') ? '[data-a=sem]' : '[aria-current=page]')?.focus());
     if (S.route.view === 'course') {
       if (main.className !== 'course') { main.className = 'course'; main.innerHTML = ''; CourseView.state.key = null; }
       await CourseView.render(main, vm, ctx);
       if (route === S.route) document.title = `${(vm.allById[route.ou] || {}).name || 'Course'} · Satchel`;
     } else if (S.route.view === 'home') {
-      main.className = 'home'; main.innerHTML = home(vm); document.title = 'Satchel';
+      homeShownAt ??= Date.now();
+      main.className = 'home'; preserveFocus(main, () => { main.innerHTML = home(vm); }); document.title = 'Satchel';
+      for (const box of main.querySelectorAll('[data-feedback-body]')) {
+        const feedback = vm.feedback[Number(box.dataset.feedbackBody)];
+        if (feedback.feedbackHtml) Kit.sanitizeInto(box, feedback.feedbackHtml);
+        else box.textContent = feedback.feedbackText;
+      }
     } else {
       const page = pages[S.route.view];
       main.className = S.route.view === 'calendar' ? 'calendar-page' : 'home';
-      main.innerHTML = page.render(vm, { syncing: S.syncing, synced: S.fullSync, error: S.error });
+      preserveFocus(main, () => { main.innerHTML = page.render(vm, { syncing: S.syncing, synced: S.fullSync, error: S.error, shortcuts: S.shortcuts }); });
       document.title = `${page.title} · Satchel`;
     }
+    if (revision !== renderRevision || route !== S.route) return;
+    paintSync();
+    if (headingRoute === route) { headingRoute = null; focusHeading(); }
   }
 
   async function refreshView() {
@@ -472,19 +689,24 @@ const UI = (() => {
   function later() { clearTimeout(timer); timer = setTimeout(refreshView, 80); }
 
   async function onRoute() {
-    const prev = S.route; S.route = parseRoute(); S.semOpen = false;
+    const prev = S.route, next = parseRoute(); S.route = next; S.semOpen = false;
+    const searchWasOpen = Search.opened;
+    if (searchWasOpen) Search.close(false);
+    if (prev.tab === 'news' && (S.route.tab !== 'news' || prev.ou !== S.route.ou || prev.sel !== S.route.sel)) AnnouncementAttachments.leave();
+    if (prev.view === 'home' && S.route.view !== 'home') leaveHome();
     const newVisit = prev.view !== S.route.view || prev.ou !== S.route.ou || prev.tab !== S.route.tab;
+    if (newVisit || searchWasOpen || headingRoute === prev) headingRoute = next;
     if (newVisit) Data.beginVisit();
     if (prev.view !== S.route.view) { CoursesView.leave(); SettingsView.leave(); }
     if (prev.view === 'course' && S.route.view !== 'course') CourseView.leave();
     const needVM = S.route.view === 'course' && S.vm && !S.vm.byId[S.route.ou];
     if (needVM || !S.vm || newVisit) await refreshView(); else await render();
-    if (S.route.view !== prev.view || S.route.ou !== prev.ou) { main.scrollTop = 0; window.scrollTo(0, 0); }
+    if (S.route === next && (next.view !== prev.view || next.ou !== prev.ou)) { main.scrollTop = 0; window.scrollTo(0, 0); }
   }
 
   async function sync(force, all = false, clear = false) {
     if (S.syncing || (!force && Data.policy === 'manual')) return;
-    S.syncing = { done: 0, total: 0 }; render();
+    S.syncing = { done: 0, total: 0 }; await render(); announce('Syncing courses.');
     const start = performance.now();
     let failure = null;
     try {
@@ -496,7 +718,8 @@ const UI = (() => {
       let done = 0;
       const total = count + lists.length;
       S.syncing = { done, total };
-      const onProgress = (progress) => { if (progress.error) failure = 'Some course data could not be refreshed.'; S.syncing = { done: ++done, total }; later(); };
+      paintSync();
+      const onProgress = (progress) => { if (progress.error) failure = 'Some course data could not be refreshed.'; S.syncing = { done: ++done, total }; paintSync(); };
       const options = { force, onProgress };
       const grade = S.route.view === 'course' && force ? Data.grades(S.route.ou, { force }).catch(() => null) : null;
       await Promise.all([...lists.map((sem) => Data.syncSemester(sem, options)), grade]);
@@ -507,7 +730,29 @@ const UI = (() => {
       S.syncing = null;
       await refreshView();
       if (failure) { S.error = failure; await render(); }
+      announce(failure || `Synced ${S.fullSync.count} ${S.fullSync.count === 1 ? 'course' : 'courses'}.`);
     }
+  }
+
+  function closeSemester(focus = false) {
+    S.semOpen = false;
+    side.querySelector('#semester-options')?.remove();
+    const button = side.querySelector('[data-a=sem]');
+    button?.setAttribute('aria-expanded', 'false');
+    button?.removeAttribute('aria-controls');
+    if (focus) button?.focus();
+  }
+
+  function semesterKeys(e) {
+    if (!S.semOpen || !e.target.closest('.sem')) return false;
+    if (e.key === 'Escape') { e.preventDefault(); closeSemester(true); return true; }
+    const offset = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!offset) return false;
+    const items = [...side.querySelectorAll('[data-a=pick]')];
+    const index = items.indexOf(e.target);
+    e.preventDefault();
+    items[index === -1 ? 0 : (index + offset + items.length) % items.length]?.focus();
+    return true;
   }
 
   async function onClick(e) {
@@ -522,28 +767,53 @@ const UI = (() => {
     }
     if (a.startsWith('settings-') && S.route.view === 'settings') {
       await SettingsView.onClick(el, main, { render, refreshView, sync, reset: () => {
-        S.semKey = null; S.open.clear(); CalendarView.reset(); CourseView.leave();
+        S.semKey = null; S.open.clear(); S.shortcuts = true; lastVisit = null; dismissed = false; CalendarView.reset(); CourseView.leave();
       } });
       return;
     }
     if (S.route.view === 'calendar' && a.startsWith('cal-')) {
-      const target = [a, el.dataset.k];
-      await CalendarView.onClick(el, S.vm, async (reload = true) => {
-        if (reload) await refreshView(); else await render();
-        if (S.route.view === 'calendar') Array.from(main.querySelectorAll('[data-a]')).find((node) =>
-          node.dataset.a === target[0] && node.dataset.k === target[1])?.focus();
-      });
+      await CalendarView.onClick(el, S.vm, (reload = true) => reload ? refreshView() : render(), announce);
       return;
     }
-    if (a === 'sem') { S.semOpen = !S.semOpen; side.innerHTML = sidebar(S.vm); }
+    if (a === 'sem') {
+      if (S.semOpen) closeSemester(true);
+      else {
+        S.semOpen = true;
+        preserveFocus(side, () => { side.innerHTML = sidebar(S.vm); });
+        side.querySelector('[data-a=pick][aria-current]')?.focus();
+      }
+    }
     else if (a === 'search') Search.open(el, S.vm, S.route, navigate);
     else if (a === 'pick') {
       Data.beginVisit();
-      S.semKey = el.dataset.k; S.semOpen = false; S.open.clear();
+      S.semKey = el.dataset.k; closeSemester(true); S.open.clear();
       if (S.route.view === 'course') location.hash = '#/'; else await refreshView();
       sync(false);
     }
     else if (a === 'refresh') sync(true);
+    else if (a === 'visit-dismiss') {
+      dismissed = true;
+      await saveVisit();
+      await render();
+    } else if (a === 'visit-jump') {
+      e.preventDefault();
+      const title = document.getElementById(el.dataset.k);
+      if (title) { title.tabIndex = -1; title.focus(); title.scrollIntoView({ block: 'start' }); }
+    }
+    else if (a === 'feedback') {
+      const item = S.vm.feedback[Number(el.dataset.i)];
+      if (!item) return;
+      const key = 'feedback:' + item.key;
+      if (S.open.has(key)) S.open.delete(key);
+      else {
+        S.open.add(key);
+        S.vm.seenFeedback.add(item.key);
+        const seen = new Set(await Data.Prefs.get('seenFeedback', []));
+        seen.add(item.key);
+        await Data.Prefs.set('seenFeedback', [...seen]);
+      }
+      await render();
+    }
     else if (a === 'news') {
       const id = Number(el.dataset.id), k = 'n' + id;
       S.open.has(k) ? S.open.delete(k) : S.open.add(k);
@@ -561,9 +831,19 @@ const UI = (() => {
 
   async function mount(el) {
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-    el.innerHTML = `<div class="app"><nav class="side" aria-label="Satchel"></nav><main class="home"><div class="wrap"><div class="skel"></div><div class="skel"></div></div></main></div>`;
+    el.innerHTML = `<a class="btn pri skip-link" href="#satchel-main">Skip to content</a><div class="sr-only" data-live role="status" aria-live="polite"></div><div class="app"><nav class="side" aria-label="Satchel"></nav><main id="satchel-main" class="home" tabindex="-1"><div class="page" aria-busy="true"><div class="skel"></div><div class="skel"></div></div></main></div>`;
     side = el.querySelector('.side'); main = el.querySelector('main');
+    live = el.querySelector('[data-live]');
+    el.querySelector('.skip-link').addEventListener('click', (e) => {
+      e.preventDefault(); focusHeading(); document.activeElement.scrollIntoView({ block: 'nearest' });
+    });
     Search.mount(el);
+    el.addEventListener('pointerdown', (e) => {
+      if (S.semOpen && !e.target.closest('.sem')) closeSemester(!!document.activeElement.closest('.sem'));
+    });
+    side.addEventListener('focusout', (e) => {
+      if (S.semOpen && e.target.closest('.sem') && e.relatedTarget && !e.relatedTarget.closest('.sem')) closeSemester();
+    });
     el.addEventListener('click', onClick);
     el.addEventListener('input', (e) => {
       if (S.route.view === 'courses') CoursesView.onInput(e, S.vm, main);
@@ -575,6 +855,10 @@ const UI = (() => {
       if (S.route.view !== 'settings') return;
       if (e.target.dataset.a?.startsWith('manage-')) {
         await CoursesView.onClick(e.target, S.vm, main, refreshView, render);
+      } else if (e.target.dataset.a === 'settings-shortcuts') {
+        S.shortcuts = e.target.checked;
+        chordUntil = 0;
+        await Data.Prefs.set('singleKeyShortcuts', S.shortcuts);
       } else await SettingsView.onChange(e.target, refreshView);
     });
     el.addEventListener('submit', (e) => SettingsView.onSubmit(e, refreshView));
@@ -582,25 +866,29 @@ const UI = (() => {
       if (Search.opened) { Search.onKey(e); return; }
       if (S.route.view === 'settings' && SettingsView.onKey(e, main, render)) return;
       if (CoursesView.onKey(e, main, render)) return;
-      if (e.key === 'Escape' && S.semOpen) { S.semOpen = false; side.innerHTML = sidebar(S.vm); return; }
+      if (semesterKeys(e)) return;
+      if (S.route.view === 'calendar' && CalendarView.onKey(e, (focus) => render().then(focus), announce)) return;
       const typing = e.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])');
       const key = e.key.toLowerCase();
       if (!e.isComposing && !e.altKey && !e.shiftKey && ((key === 'k' && (e.ctrlKey || e.metaKey)) ||
-        (key === '/' && !typing && !e.ctrlKey && !e.metaKey && S.route.view !== 'course'))) {
+        (S.shortcuts && key === '/' && !typing && !e.ctrlKey && !e.metaKey && S.route.view !== 'course'))) {
         e.preventDefault(); chordUntil = 0; Search.open(document.activeElement, S.vm, S.route, navigate); return;
       }
-      if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.isComposing && !e.repeat) {
+      if (S.shortcuts && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.isComposing && !e.repeat) {
         if (chordUntil > Date.now() && (key === 'h' || key === 'c')) {
           chordUntil = 0; e.preventDefault(); navigate(key === 'h' ? '#/' : '#/calendar'); return;
         }
         chordUntil = key === 'g' ? Date.now() + 1000 : 0;
       } else chordUntil = 0;
-      if (S.route.view === 'course' && (!typing || key === 'escape')) CourseView.onKey(e);
+      if (S.route.view === 'course' && (!typing || key === 'escape') && (key !== '/' || S.shortcuts && !e.ctrlKey && !e.metaKey && !e.altKey)) CourseView.onKey(e);
     });
     window.addEventListener('hashchange', onRoute);
+    window.addEventListener('pagehide', () => { if (S.route.view === 'home') leaveHome(); });
     window.addEventListener('satchel:update', (e) => { if (!S.syncing && !String(e.detail && e.detail.key).startsWith('pref:')) later(); });
     window.addEventListener('satchel:signedout', () => { S.signedOut = true; render(); });
     S.route = parseRoute();
+    lastVisit = await Data.Prefs.get('lastVisit', null);
+    S.shortcuts = await Data.Prefs.get('singleKeyShortcuts', true);
     Data.setPolicy(await Data.Prefs.get('syncFrequency', 'stale'));
     await refreshView();
     if (S.vm && !S.vm.noCoursesSaved && Data.policy !== 'manual') {
