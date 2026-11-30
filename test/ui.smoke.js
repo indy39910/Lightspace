@@ -58,14 +58,14 @@ async function saveColdManualMode(context, harness) {
 
 async function run() {
   const html = fs.readFileSync(buildHarness(), 'utf8');
-  const harness = 'https://satchel.test/d2l/home';
+  const harness = 'https://lightspace.test/d2l/home';
   const browser = await chromium.launch(chrome ? { executablePath: chrome } : {});
   const context = await browser.newContext({ viewport: { width: 1440, height: 1024 }, acceptDownloads: true });
   const external = [];
   await context.route(/^https?:/, (request) => {
     const url = new URL(request.request().url());
     if (url.origin + url.pathname === harness) return request.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
-    if (url.origin === 'https://satchel.test' && url.pathname.startsWith('/content/enforced/')) {
+    if (url.origin === 'https://lightspace.test' && url.pathname.startsWith('/content/enforced/')) {
       return request.fulfill({ contentType: 'text/plain', body: 'Synthetic file' });
     }
     external.push(url.href);
@@ -176,7 +176,7 @@ async function run() {
     const frameHandle = await iframe.elementHandle();
     const sideHandle = await nav('#/').elementHandle();
     await nav('#/').focus();
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent('satchel:update', { detail: { key: 'test' } })));
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('lightspace:update', { detail: { key: 'test' } })));
     await page.waitForFunction((oldLink) => !oldLink.isConnected, sideHandle);
     await focused('.side a[href="#/"]');
     await page.waitForFunction((frame) => frame === document.querySelector('#c-preview iframe'), frameHandle);
@@ -413,7 +413,7 @@ async function run() {
     await popup.waitForLoadState();
     assert.match(popup.url(), /quiz_summary\.d2l\?qi=77&ou=200111$/);
     await popup.close();
-    assert.deepEqual(external.splice(0), ['https://satchel.test/d2l/lms/quizzing/user/quiz_summary.d2l?qi=77&ou=200111']);
+    assert.deepEqual(external.splice(0), ['https://lightspace.test/d2l/lms/quizzing/user/quiz_summary.d2l?qi=77&ou=200111']);
     await page.getByRole('button', { name: 'All semesters' }).click();
     const load = page.getByRole('button', { name: /Load Not in a semester/ });
     await load.waitFor();
@@ -496,7 +496,7 @@ async function run() {
     await page.locator('section[aria-labelledby=due] .due').filter({ hasText: 'Assignment 1' }).waitFor();
     await nav('#/courses').click();
     await options('Problem Solving with Calculus').click();
-    await page.getByRole('menuitem', { name: 'Hide from Satchel' }).click();
+    await page.getByRole('menuitem', { name: 'Hide from Lightspace' }).click();
     await page.getByRole('button', { name: 'Show Problem Solving with Calculus' }).waitFor();
     assert.equal(await courses().filter({ hasText: 'Problem Solving with Calculus' }).count(), 0);
     assert.equal(hash(), '#/courses');
@@ -510,7 +510,7 @@ async function run() {
     await nav('#/').click();
     await page.locator('.card').filter({ hasText: 'Problem Solving with Calculus' }).waitFor();
     await nav('#/settings').click(); await heading('Settings');
-    const nameField = page.getByRole('textbox', { name: 'What should Satchel call you?' });
+    const nameField = page.getByRole('textbox', { name: 'What should Lightspace call you?' });
     const manual = page.getByRole('radio', { name: /Only on Refresh/ });
     const visit = page.getByRole('radio', { name: /Every visit/ });
     const defaultMode = page.getByRole('radio', { name: /When older than 15 minutes/ });

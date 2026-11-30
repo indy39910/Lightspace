@@ -1,4 +1,4 @@
-# Handoff — Satchel v0.4
+# Handoff — Lightspace v0.4
 
 **Status (v0.2.9, 30 Nov 2026):** v0.3 is done and reviewed. Built, tested and working:
 - Home dashboard, semester switcher and sidebar.
@@ -9,8 +9,8 @@
 Continue from `src/` in this folder. It was rebuilt from the 0.2.8 bundle and then fixed (see `docs/PROJECT_MEMORY.md`). If you have unit tests from v0.3 that aren't in `test/`, add them back first.
 
 > **Before you continue (Sol/Astra):** this folder is now **v0.3.0** and public-ready. If your T8–T11 work is in a separate copy based on 0.2.9, apply these to your copy (or move your changes onto this folder):
-> - The app is still called **Satchel** (a rename was tried and reverted). Route stays `?satchel`.
-> - `build.js`: new header (update URLs), output `dist/satchel.user.js` + `.meta.js`, version in `build.js` **and** `package.json`.
+> - The app is still called **Lightspace** (a rename was tried and reverted). Route stays `?lightspace`.
+> - `build.js`: new header (update URLs), output `dist/lightspace.user.js` + `.meta.js`, version in `build.js` **and** `package.json`.
 > - Tests and fixtures use made-up data: course ids 2001xx (200120 = Data Analysis, 200111 = Calculus, 200112 = Circuits), codes `AB1C5x`, user "Alex". Never put real ids, codes, names or announcement text in public files.
 > - Screenshots go to `private/design/screens/v0.4-built/` (README images in `docs/screenshots/` are regenerated at release time).
 
@@ -18,15 +18,15 @@ Continue from `src/` in this folder. It was rebuilt from the 0.2.8 bundle and th
 Behaviour and data rules come from `CLAUDE.md` and `docs/API.md`. Rules that matter most here:
 - Read-only, GET only.
 - No polling.
-- Label anything Satchel works out for itself.
+- Label anything Lightspace works out for itself.
 - Never claim a status the API can't see.
 
 Suggested order: **T7 → T8 → T9 → T10 → T11 → T12** (T12 is the polish pass; do it last, because it touches the same files). Each task ships on its own: tests pass, build, bump the patch version, add a line to `docs/PROJECT_MEMORY.md`.
 
 ---
 
-## T7 — Announcement attachments in Satchel
-Today the reader only lists attachment names and says to open Brightspace. Show and download them in Satchel instead.
+## T7 — Announcement attachments in Lightspace
+Today the reader only lists attachment names and says to open Brightspace. Show and download them in Lightspace instead.
 
 - **Step 1: verify the URL first (before writing any UI).**
   - Candidate (documented Valence route): `GET /d2l/api/le/{ver}/{ou}/news/{newsId}/attachments/{fileId}`.
@@ -112,8 +112,8 @@ Brightspace already tells us how much assignment feedback is unread (`updates.fe
   - Each row also has "Open in Brightspace ↗", using the existing assignment deep link.
   - If `updates.feedback` for a course is higher than the feedback items we can see, add one row: "N more in Brightspace ↗" (course home link).
 - **Honesty:**
-  - Reading feedback in Satchel does not mark it read in Brightspace, because Satchel is read-only. Say so once in a `.note`: "Brightspace still counts feedback as unread until you open it there."
-  - Track Satchel's own "seen" in `Prefs.seenFeedback`, so the "New" pill goes away. Don't touch the Brightspace count.
+  - Reading feedback in Lightspace does not mark it read in Brightspace, because Lightspace is read-only. Say so once in a `.note`: "Brightspace still counts feedback as unread until you open it there."
+  - Track Lightspace's own "seen" in `Prefs.seenFeedback`, so the "New" pill goes away. Don't touch the Brightspace count.
 - **Accept:**
   - Smoke test with one folder that has HTML feedback (with a `<script>` that must be removed) and one course with an unread count but no visible item.
   - Feedback text never appears in logs.

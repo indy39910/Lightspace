@@ -1,14 +1,14 @@
 // ==UserScript==
-// @name         Satchel — fast Brightspace
+// @name         Lightspace — a lighter Brightspace
 // @namespace    https://github.com/indy39910
-// @version      0.3.2
-// @description  A faster, cleaner front-end for NYP Brightspace, built on its own API. Unofficial and read-only. Open it at /d2l/home?satchel
+// @version      0.4.0
+// @description  A faster, cleaner front-end for NYP Brightspace, built on its own API. Unofficial and read-only. Open it at /d2l/home?lightspace
 // @author       indy39910
 // @license      MIT
-// @homepageURL  https://github.com/indy39910/satchel
-// @supportURL   https://github.com/indy39910/satchel/issues
-// @updateURL    https://github.com/indy39910/satchel/releases/latest/download/satchel.meta.js
-// @downloadURL  https://github.com/indy39910/satchel/releases/latest/download/satchel.user.js
+// @homepageURL  https://github.com/indy39910/lightspace
+// @supportURL   https://github.com/indy39910/lightspace/issues
+// @updateURL    https://github.com/indy39910/lightspace/releases/latest/download/lightspace.meta.js
+// @downloadURL  https://github.com/indy39910/lightspace/releases/latest/download/lightspace.user.js
 // @match        https://nyplms.polite.edu.sg/d2l/*
 // @grant        none
 // @run-at       document-start
@@ -17,7 +17,7 @@
 (function () {
 'use strict';
 // ---- src/core.js ----
-/* Satchel core: pure functions, no DOM or network. Tested in Node with node:test. */
+/* Lightspace core: pure functions, no DOM or network. Tested in Node with node:test. */
 const Core = (() => {
   const TZ = 'Asia/Singapore';
   const DAY = 864e5;
@@ -361,10 +361,10 @@ const Core = (() => {
         ? ['DTSTART:' + iso(localInstant(firstDay, item.time))] : firstDay
         ? ['DTSTART;VALUE=DATE:' + firstDay.replace(/-/g, ''), 'DTEND;VALUE=DATE:' + addDays(item.end || firstDay, 1).replace(/-/g, '')]
         : ['DTSTART:' + iso(item.opensAt || item.at), ...(item.opensAt && Date.parse(item.at) > Date.parse(item.opensAt) ? ['DTEND:' + iso(item.at)] : [])];
-      return ['BEGIN:VEVENT', 'UID:' + uid + '@satchel', 'DTSTAMP:' + iso(now), ...times,
+      return ['BEGIN:VEVENT', 'UID:' + uid + '@lightspace', 'DTSTAMP:' + iso(now), ...times,
         'SUMMARY:' + field(item.title), ...(item.course ? ['DESCRIPTION:' + field(item.course)] : []), 'END:VEVENT'];
     });
-    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Satchel//Calendar//EN', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR', ''].map(fold).join('\r\n');
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Lightspace//Calendar//EN', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR', ''].map(fold).join('\r\n');
   }
 
   /** Module for this week, the next one and the latest past one. Uses title dates first, then "Week N" + week1. */
@@ -538,11 +538,11 @@ if (typeof module === 'object' && module.exports) module.exports = Core;
 
 
 // ---- src/data.js ----
-/* Satchel data layer: D2L API client, IndexedDB cache (stale-while-revalidate) and sync. Needs Core. */
+/* Lightspace data layer: D2L API client, IndexedDB cache (stale-while-revalidate) and sync. Needs Core. */
 const Data = (() => {
   const V = { le: '1.67', lp: '1.43' };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const emit = (type, detail) => { try { window.dispatchEvent(new CustomEvent('satchel:' + type, { detail })); } catch { /* not in a browser */ } };
+  const emit = (type, detail) => { try { window.dispatchEvent(new CustomEvent('lightspace:' + type, { detail })); } catch { /* not in a browser */ } };
 
   class ApiError extends Error {
     constructor(status, path, why) { super(`${status} ${why || ''} ${path}`.trim()); this.status = status; this.path = path; this.why = why; }
@@ -845,7 +845,7 @@ const Data = (() => {
 })();
 
 // ---- src/kit.js ----
-/* Satchel UI toolkit: shared helpers for the views. Needs Core. */
+/* Lightspace UI toolkit: shared helpers for the views. Needs Core. */
 const Kit = (() => {
   const { esc } = Core;
   const ORIGIN = location.origin;
@@ -1133,7 +1133,7 @@ const AnnouncementAttachments = (() => {
 })();
 
 // ---- src/course.js ----
-/* Satchel course view: Content (tree + preview), Announcements, Due. Needs Core, Data, Kit. */
+/* Lightspace course view: Content (tree + preview), Announcements, Due. Needs Core, Data, Kit. */
 const CourseView = (() => {
   const { esc } = Core;
   const st = { key: null, expanded: {}, sel: null, filter: '', chip: 'all', newsSel: null, dueFilter: 'all', dl: null, previewMarkup: null, focusIdx: 0 };
@@ -1784,7 +1784,7 @@ const CalendarView = (() => {
     const action = el.dataset.a, key = el.dataset.k;
     if (!action.startsWith('cal-')) return false;
     if (action === 'cal-export') {
-      Kit.saveBlob(new Blob([Core.calendarICS(model.visible)], { type: 'text/calendar;charset=utf-8' }), 'satchel-' + month.slice(0, 7) + '.ics');
+      Kit.saveBlob(new Blob([Core.calendarICS(model.visible)], { type: 'text/calendar;charset=utf-8' }), 'lightspace-' + month.slice(0, 7) + '.ics');
       return true;
     }
     if (action === 'cal-add') {
@@ -1896,7 +1896,7 @@ const Search = (() => {
         const entries = (deadlines?.v || []).filter((item) => Number(item.ou) === Number(c.id));
         const quizById = new Map((quizzes?.v || []).map((q) => [String(q.id), q]));
         const quizKeys = new Set();
-        const add = (kind, title, body, satchel, href, extra = {}) => out.push({ kind, title, body, satchel, href, c, ...extra });
+        const add = (kind, title, body, local, href, extra = {}) => out.push({ kind, title, body, local, href, c, ...extra });
         for (const d of entries) {
           const key = String(d.entityId);
           const q = d.kind === 'quiz' ? quizById.get(key) : null;
@@ -1945,7 +1945,7 @@ const Search = (() => {
       const badge = entry.kind === 'file' ? Kit.extBadge(entry.ext) : `<span class="search-badge search-badge--${entry.kind}">${typeLabels[entry.kind]}</span>`;
       const context = [entry.c.name, entry.detail].filter(Boolean).join(' · ');
       const snippet = entry.kind === 'news' ? Core.searchExcerpt(entry.body, query) : '';
-      groups.at(-1).rows.push(`<a class="search-result" href="${esc(entry.satchel)}" role="option" id="search-hit-${i}" aria-selected="false" tabindex="-1"
+      groups.at(-1).rows.push(`<a class="search-result" href="${esc(entry.local)}" role="option" id="search-hit-${i}" aria-selected="false" tabindex="-1"
         data-search="result" data-index="${i}">${badge}<span class="search-info"><strong>${Core.highlightSearch(entry.title, query)}</strong>
         <small><span class="dot" style="background:${entry.c.color}" aria-hidden="true"></span>${Core.highlightSearch(context, query)}${snippet ? ' · ' + Core.highlightSearch(snippet, query) : ''}</small></span><span class="search-enter">Enter to open</span></a>`);
     });
@@ -1975,7 +1975,7 @@ const Search = (() => {
     if (external) {
       const href = Kit.safeHref(result.href);
       if (href !== '#') window.open(href, '_blank', 'noopener,noreferrer');
-    } else navigate(result.satchel);
+    } else navigate(result.local);
   }
 
   function paintScopes() {
@@ -2050,7 +2050,7 @@ const CoursesView = (() => {
       ${open ? `<div role="menu" aria-label="Options for ${esc(course.name)}" class="menu manage-menu">
         ${button('pin', pinned ? 'Unpin from sidebar' : 'Pin to top of sidebar')}
         <div role="group" aria-labelledby="move-${course.id}"><div class="lbl" id="move-${course.id}">Move to semester</div>${choices}</div>
-        ${button('hide', hidden ? 'Show in Satchel' : 'Hide from Satchel')}</div>` : ''}
+        ${button('hide', hidden ? 'Show in Lightspace' : 'Hide from Lightspace')}</div>` : ''}
     </div>`;
   }
 
@@ -2186,7 +2186,7 @@ const SettingsView = (() => {
   ];
   const keys = [['Ctrl K', 'Open Search'], ['/', 'Filter the content tree or open Search outside a course'],
     ['G then H', 'Go to Home'], ['G then C', 'Go to Calendar'], ['↑ ↓ ← →', 'Navigate the content tree, calendar or search results'],
-    ['Enter', 'Open the selected result in Satchel'], ['Ctrl + Enter', 'Open the selected result in Brightspace'], ['Esc', 'Close Search or menus']];
+    ['Enter', 'Open the selected result in Lightspace'], ['Ctrl + Enter', 'Open the selected result in Brightspace'], ['Esc', 'Close Search or menus']];
   let draft = null, showReset = false, saved = false, notice = '';
 
   function render(vm, { syncing, synced, error, shortcuts }) {
@@ -2195,13 +2195,13 @@ const SettingsView = (() => {
       ${Kit.pageHead('Saved in this browser only', 'Settings')}
       <section class="panel" aria-labelledby="settings-you"><h2 id="settings-you">You</h2>
       <form class="settings-name" data-a="settings-name">
-        <label for="preferred-name">What should Satchel call you?</label>
+        <label for="preferred-name">What should Lightspace call you?</label>
         <div class="row-gap"><input id="preferred-name" type="text" value="${esc(draft ?? vm.displayName)}" maxlength="80" placeholder="${esc(vm.brightspaceName)}" aria-describedby="settings-name-help"><button class="btn" id="save-name" type="submit">Save name</button></div>
         <span id="settings-name-help" class="sub">${vm.brightspaceName ? 'Brightspace name: ' + esc(vm.brightspaceName) + '. ' : ''}Leave blank to use your Brightspace name.</span>
         ${saved ? '<span class="sub" role="status">Saved</span>' : ''}
       </form></section>
       <section class="panel" aria-labelledby="settings-courses"><h2 id="settings-courses">Courses &amp; semesters</h2>
-        <p class="sub">Move courses between semesters, hide courses from Satchel, or pin them to the sidebar.</p>
+        <p class="sub">Move courses between semesters, hide courses from Lightspace, or pin them to the sidebar.</p>
         ${rows ? CoursesView.renderList(vm) : '<p class="sub">No courses saved. Use Refresh to load your courses.</p>'}
         <a class="link" href="#/courses">See all ${rows} courses →</a></section>
       <section class="panel" aria-labelledby="settings-sync"><h2 id="settings-sync">Sync</h2>
@@ -2210,10 +2210,10 @@ const SettingsView = (() => {
         <div class="row-gap"><button class="btn pri" data-a="settings-sync" aria-disabled="${!!syncing}">Sync everything now</button>
         <span class="sub">${syncing ? 'Syncing…' : error ? esc(error) : synced ? `Last full sync ${Kit.ago(synced.at)} · ${synced.count} courses${synced.seconds ? ` · ${synced.seconds}s` : ''}` : ''}</span></div></section>
       <section class="panel" aria-labelledby="settings-data"><h2 id="settings-data">Data on this device</h2>
-        <p class="sub">Satchel saves course data in this browser so it opens quickly. File contents stay in Brightspace.</p>
+        <p class="sub">Lightspace saves course data in this browser so it opens quickly. File contents stay in Brightspace.</p>
         <div class="settings-actions"><span>Saved course data</span><button class="btn" data-a="settings-clear" aria-disabled="${!!syncing}">Clear and re-sync</button>
         <span>Your marks and preferences</span><button class="btn danger" data-a="settings-reset" aria-expanded="${showReset}" aria-disabled="${!!syncing}">Reset preferences</button></div>
-        ${showReset ? '<div class="settings-confirm" role="group" aria-label="Confirm reset"><strong>Reset all Satchel preferences?</strong><p class="sub">Your preferred name, course organisation, saved dates and read status will be cleared.</p><div class="row-gap"><button class="btn" data-a="settings-cancel">Cancel</button><button class="btn danger" data-a="settings-confirm">Reset now</button></div></div>' : ''}
+        ${showReset ? '<div class="settings-confirm" role="group" aria-label="Confirm reset"><strong>Reset all Lightspace preferences?</strong><p class="sub">Your preferred name, course organisation, saved dates and read status will be cleared.</p><div class="row-gap"><button class="btn" data-a="settings-cancel">Cancel</button><button class="btn danger" data-a="settings-confirm">Reset now</button></div></div>' : ''}
         ${notice ? `<p class="sub" role="status">${esc(notice)}</p>` : ''}</section>
       <section class="panel" aria-labelledby="settings-keys"><h2 id="settings-keys">Keyboard shortcuts</h2>
         <label class="sync-option"><input type="checkbox" data-a="settings-shortcuts" ${shortcuts ? 'checked' : ''}> Single-key shortcuts (/, G then H, G then C)</label>
@@ -2286,7 +2286,7 @@ const SettingsView = (() => {
 
 
 // ---- src/ui.js ----
-/* Satchel UI shell: routing, sidebar and Home. The course view lives in course.js. Needs Core, Data, Kit, CourseView. */
+/* Lightspace UI shell: routing, sidebar and Home. The course view lives in course.js. Needs Core, Data, Kit, CourseView. */
 const UI = (() => {
   const { esc } = Core;
 
@@ -2708,7 +2708,7 @@ const UI = (() => {
     const courses = [...vm.visible].sort((a, b) => Number(vm.pinned.has(b.id)) - Number(vm.pinned.has(a.id)));
     const monday = Core.weekStart(vm.today);
     const count = (vm.deadlines || []).filter((d) => Core.intersectsDays(d, monday, Core.addDays(monday, 6))).length;
-    return `<div class="brand"><span class="logo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><path d="M4 8h16v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M9 8V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg></span><span class="h">Satchel</span></div>
+    return `<div class="brand"><span class="logo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg></span><span class="h">Lightspace</span></div>
       <div class="sem">
         <button data-a="sem" aria-expanded="${S.semOpen}" ${S.semOpen ? 'aria-controls="semester-options"' : ''}><span><span class="lbl" style="display:block;font-size:11px">Semester</span><b>${esc(s.label)}</b></span><span aria-hidden="true">▾</span></button>
         ${S.semOpen ? `<ul class="menu" id="semester-options">${vm.semesters.filter((x) => x.courses.length || x.key === s.key).map((x) => `<li><button data-a="pick" data-k="${esc(x.key)}" ${x.key === s.key ? 'aria-current="true"' : ''}><span>${esc(x.label)}${x.key === s.key ? ' ✓' : ''}</span><small style="color:var(--mute)">${((n) => n + (n === 1 ? ' course' : ' courses'))(x.courses.filter((course) => !vm.hidden.has(course.id)).length)}</small></button></li>`).join('')}</ul>` : ''}
@@ -2813,7 +2813,7 @@ const UI = (() => {
       ${Kit.pageHead(dateLine + (vm.week > 0 ? ` · Week ${vm.week} of ${vm.sem.short}` : vm.isCurrent ? '' : ` · ${vm.sem.label}`), greet + (vm.first ? `, ${vm.first}` : ''))}
       ${visitSummary(vm)}
       ${vm.noCoursesSaved ? '<section class="panel"><h2>No courses saved yet</h2><p class="sub">Use Refresh to read your courses from Brightspace.</p><button class="btn pri" data-a="refresh">Refresh</button></section>' : ''}
-      ${S.syncing && vm.loading ? `<div class="panel" data-sync-panel><div class="ph"><h2>Getting your courses ready</h2><span class="sub" data-sync-count></span></div>${Kit.progressBar('Course sync')}<p class="note">This first sync reads every course once. After that, Satchel opens instantly and refreshes in the background.</p></div>` : ''}
+      ${S.syncing && vm.loading ? `<div class="panel" data-sync-panel><div class="ph"><h2>Getting your courses ready</h2><span class="sub" data-sync-count></span></div>${Kit.progressBar('Course sync')}<p class="note">This first sync reads every course once. After that, Lightspace opens instantly and refreshes in the background.</p></div>` : ''}
       ${assessmentStrip(vm)}
       ${weekCards(vm)}
       <div class="grid"><div style="display:flex;flex-direction:column;gap:24px">${duePanel(vm)}${filesPanel(vm)}</div><div style="display:flex;flex-direction:column;gap:24px">${newsPanel(vm)}${feedbackPanel(vm)}</div></div>
@@ -2941,10 +2941,10 @@ const UI = (() => {
     if (S.route.view === 'course') {
       if (main.className !== 'course') { main.className = 'course'; main.innerHTML = ''; CourseView.state.key = null; }
       await CourseView.render(main, vm, ctx);
-      if (route === S.route) document.title = `${(vm.allById[route.ou] || {}).name || 'Course'} · Satchel`;
+      if (route === S.route) document.title = `${(vm.allById[route.ou] || {}).name || 'Course'} · Lightspace`;
     } else if (S.route.view === 'home') {
       homeShownAt ??= Date.now();
-      main.className = 'home'; preserveFocus(main, () => { main.innerHTML = home(vm); }); document.title = 'Satchel';
+      main.className = 'home'; preserveFocus(main, () => { main.innerHTML = home(vm); }); document.title = 'Lightspace';
       for (const box of main.querySelectorAll('[data-feedback-body]')) {
         const feedback = vm.feedback[Number(box.dataset.feedbackBody)];
         if (feedback.feedbackHtml) Kit.sanitizeInto(box, feedback.feedbackHtml);
@@ -2954,7 +2954,7 @@ const UI = (() => {
       const page = pages[S.route.view];
       main.className = S.route.view === 'calendar' ? 'calendar-page' : 'home';
       preserveFocus(main, () => { main.innerHTML = page.render(vm, { syncing: S.syncing, synced: S.fullSync, error: S.error, shortcuts: S.shortcuts }); });
-      document.title = `${page.title} · Satchel`;
+      document.title = `${page.title} · Lightspace`;
     }
     if (revision !== renderRevision || route !== S.route) return;
     paintSync();
@@ -3120,7 +3120,7 @@ const UI = (() => {
 
   async function mount(el) {
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-    el.innerHTML = `<a class="btn pri skip-link" href="#satchel-main">Skip to content</a><div class="sr-only" data-live role="status" aria-live="polite"></div><div class="app"><nav class="side" aria-label="Satchel"></nav><main id="satchel-main" class="home" tabindex="-1"><div class="page" aria-busy="true"><div class="skel"></div><div class="skel"></div></div></main></div>`;
+    el.innerHTML = `<a class="btn pri skip-link" href="#lightspace-main">Skip to content</a><div class="sr-only" data-live role="status" aria-live="polite"></div><div class="app"><nav class="side" aria-label="Lightspace"></nav><main id="lightspace-main" class="home" tabindex="-1"><div class="page" aria-busy="true"><div class="skel"></div><div class="skel"></div></div></main></div>`;
     side = el.querySelector('.side'); main = el.querySelector('main');
     live = el.querySelector('[data-live]');
     el.querySelector('.skip-link').addEventListener('click', (e) => {
@@ -3173,8 +3173,8 @@ const UI = (() => {
     });
     window.addEventListener('hashchange', onRoute);
     window.addEventListener('pagehide', () => { if (S.route.view === 'home') leaveHome(); });
-    window.addEventListener('satchel:update', (e) => { if (!S.syncing && !String(e.detail && e.detail.key).startsWith('pref:')) later(); });
-    window.addEventListener('satchel:signedout', () => { S.signedOut = true; render(); });
+    window.addEventListener('lightspace:update', (e) => { if (!S.syncing && !String(e.detail && e.detail.key).startsWith('pref:')) later(); });
+    window.addEventListener('lightspace:signedout', () => { S.signedOut = true; render(); });
     S.route = parseRoute();
     lastVisit = await Data.Prefs.get('lastVisit', null);
     S.shortcuts = await Data.Prefs.get('singleKeyShortcuts', true);
@@ -3191,11 +3191,11 @@ const UI = (() => {
 
 
 // ---- src/main.js ----
-/* Entry: take over /d2l/home?satchel (or any /d2l/ page with #satchel); elsewhere add a small launcher. */
+/* Entry: take over /d2l/home?lightspace (or any /d2l/ page with #lightspace; the old ?satchel / #satchel still work); elsewhere add a small launcher. */
 (() => {
-  const isRoute = /[?&]satchel\b/.test(location.search) || location.hash === '#satchel';
+  const isRoute = /[?&](lightspace|satchel)\b/.test(location.search) || /^#(lightspace|satchel)$/.test(location.hash);
   if (isRoute) {
-    // Stop Brightspace's own page from loading its scripts and styles, then draw Satchel instead.
+    // Stop Brightspace's own page from loading its scripts and styles, then draw Lightspace instead.
     // (document.open/write can't be used here: browsers ignore document.open() once window.stop() has run.)
     try { window.stop(); } catch { /* ignore */ }
     const build = () => {
@@ -3206,18 +3206,18 @@ const UI = (() => {
       html.append(head, body);
       const meta = document.createElement('meta'); meta.setAttribute('charset', 'utf-8');
       const vp = document.createElement('meta'); vp.name = 'viewport'; vp.content = 'width=device-width,initial-scale=1';
-      const title = document.createElement('title'); title.textContent = 'Satchel';
+      const title = document.createElement('title'); title.textContent = 'Lightspace';
       head.append(meta, vp, title);
-      const root = document.createElement('div'); root.id = 'satchel-root'; body.appendChild(root);
+      const root = document.createElement('div'); root.id = 'lightspace-root'; body.appendChild(root);
       return root;
     };
     UI.mount(build());
     return;
   }
   const addLauncher = () => {
-    if (document.getElementById('satchel-launch') || !document.body) return;
+    if (document.getElementById('lightspace-launch') || !document.body) return;
     const a = document.createElement('a');
-    a.id = 'satchel-launch'; a.href = '/d2l/home?satchel'; a.textContent = 'Open Satchel';
+    a.id = 'lightspace-launch'; a.href = '/d2l/home?lightspace'; a.textContent = 'Open Lightspace';
     a.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:2147483646;padding:9px 14px;border-radius:20px;background:#0F766E;color:#fff;' +
       'font:600 13px system-ui,sans-serif;text-decoration:none;box-shadow:0 3px 12px rgba(0,0,0,.25)';
     document.body.appendChild(a);

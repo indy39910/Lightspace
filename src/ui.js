@@ -1,4 +1,4 @@
-/* Satchel UI shell: routing, sidebar and Home. The course view lives in course.js. Needs Core, Data, Kit, CourseView. */
+/* Lightspace UI shell: routing, sidebar and Home. The course view lives in course.js. Needs Core, Data, Kit, CourseView. */
 const UI = (() => {
   const { esc } = Core;
 
@@ -420,7 +420,7 @@ const UI = (() => {
     const courses = [...vm.visible].sort((a, b) => Number(vm.pinned.has(b.id)) - Number(vm.pinned.has(a.id)));
     const monday = Core.weekStart(vm.today);
     const count = (vm.deadlines || []).filter((d) => Core.intersectsDays(d, monday, Core.addDays(monday, 6))).length;
-    return `<div class="brand"><span class="logo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><path d="M4 8h16v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M9 8V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg></span><span class="h">Satchel</span></div>
+    return `<div class="brand"><span class="logo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg></span><span class="h">Lightspace</span></div>
       <div class="sem">
         <button data-a="sem" aria-expanded="${S.semOpen}" ${S.semOpen ? 'aria-controls="semester-options"' : ''}><span><span class="lbl" style="display:block;font-size:11px">Semester</span><b>${esc(s.label)}</b></span><span aria-hidden="true">▾</span></button>
         ${S.semOpen ? `<ul class="menu" id="semester-options">${vm.semesters.filter((x) => x.courses.length || x.key === s.key).map((x) => `<li><button data-a="pick" data-k="${esc(x.key)}" ${x.key === s.key ? 'aria-current="true"' : ''}><span>${esc(x.label)}${x.key === s.key ? ' ✓' : ''}</span><small style="color:var(--mute)">${((n) => n + (n === 1 ? ' course' : ' courses'))(x.courses.filter((course) => !vm.hidden.has(course.id)).length)}</small></button></li>`).join('')}</ul>` : ''}
@@ -525,7 +525,7 @@ const UI = (() => {
       ${Kit.pageHead(dateLine + (vm.week > 0 ? ` · Week ${vm.week} of ${vm.sem.short}` : vm.isCurrent ? '' : ` · ${vm.sem.label}`), greet + (vm.first ? `, ${vm.first}` : ''))}
       ${visitSummary(vm)}
       ${vm.noCoursesSaved ? '<section class="panel"><h2>No courses saved yet</h2><p class="sub">Use Refresh to read your courses from Brightspace.</p><button class="btn pri" data-a="refresh">Refresh</button></section>' : ''}
-      ${S.syncing && vm.loading ? `<div class="panel" data-sync-panel><div class="ph"><h2>Getting your courses ready</h2><span class="sub" data-sync-count></span></div>${Kit.progressBar('Course sync')}<p class="note">This first sync reads every course once. After that, Satchel opens instantly and refreshes in the background.</p></div>` : ''}
+      ${S.syncing && vm.loading ? `<div class="panel" data-sync-panel><div class="ph"><h2>Getting your courses ready</h2><span class="sub" data-sync-count></span></div>${Kit.progressBar('Course sync')}<p class="note">This first sync reads every course once. After that, Lightspace opens instantly and refreshes in the background.</p></div>` : ''}
       ${assessmentStrip(vm)}
       ${weekCards(vm)}
       <div class="grid"><div style="display:flex;flex-direction:column;gap:24px">${duePanel(vm)}${filesPanel(vm)}</div><div style="display:flex;flex-direction:column;gap:24px">${newsPanel(vm)}${feedbackPanel(vm)}</div></div>
@@ -653,10 +653,10 @@ const UI = (() => {
     if (S.route.view === 'course') {
       if (main.className !== 'course') { main.className = 'course'; main.innerHTML = ''; CourseView.state.key = null; }
       await CourseView.render(main, vm, ctx);
-      if (route === S.route) document.title = `${(vm.allById[route.ou] || {}).name || 'Course'} · Satchel`;
+      if (route === S.route) document.title = `${(vm.allById[route.ou] || {}).name || 'Course'} · Lightspace`;
     } else if (S.route.view === 'home') {
       homeShownAt ??= Date.now();
-      main.className = 'home'; preserveFocus(main, () => { main.innerHTML = home(vm); }); document.title = 'Satchel';
+      main.className = 'home'; preserveFocus(main, () => { main.innerHTML = home(vm); }); document.title = 'Lightspace';
       for (const box of main.querySelectorAll('[data-feedback-body]')) {
         const feedback = vm.feedback[Number(box.dataset.feedbackBody)];
         if (feedback.feedbackHtml) Kit.sanitizeInto(box, feedback.feedbackHtml);
@@ -666,7 +666,7 @@ const UI = (() => {
       const page = pages[S.route.view];
       main.className = S.route.view === 'calendar' ? 'calendar-page' : 'home';
       preserveFocus(main, () => { main.innerHTML = page.render(vm, { syncing: S.syncing, synced: S.fullSync, error: S.error, shortcuts: S.shortcuts }); });
-      document.title = `${page.title} · Satchel`;
+      document.title = `${page.title} · Lightspace`;
     }
     if (revision !== renderRevision || route !== S.route) return;
     paintSync();
@@ -832,7 +832,7 @@ const UI = (() => {
 
   async function mount(el) {
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-    el.innerHTML = `<a class="btn pri skip-link" href="#satchel-main">Skip to content</a><div class="sr-only" data-live role="status" aria-live="polite"></div><div class="app"><nav class="side" aria-label="Satchel"></nav><main id="satchel-main" class="home" tabindex="-1"><div class="page" aria-busy="true"><div class="skel"></div><div class="skel"></div></div></main></div>`;
+    el.innerHTML = `<a class="btn pri skip-link" href="#lightspace-main">Skip to content</a><div class="sr-only" data-live role="status" aria-live="polite"></div><div class="app"><nav class="side" aria-label="Lightspace"></nav><main id="lightspace-main" class="home" tabindex="-1"><div class="page" aria-busy="true"><div class="skel"></div><div class="skel"></div></div></main></div>`;
     side = el.querySelector('.side'); main = el.querySelector('main');
     live = el.querySelector('[data-live]');
     el.querySelector('.skip-link').addEventListener('click', (e) => {
@@ -885,8 +885,8 @@ const UI = (() => {
     });
     window.addEventListener('hashchange', onRoute);
     window.addEventListener('pagehide', () => { if (S.route.view === 'home') leaveHome(); });
-    window.addEventListener('satchel:update', (e) => { if (!S.syncing && !String(e.detail && e.detail.key).startsWith('pref:')) later(); });
-    window.addEventListener('satchel:signedout', () => { S.signedOut = true; render(); });
+    window.addEventListener('lightspace:update', (e) => { if (!S.syncing && !String(e.detail && e.detail.key).startsWith('pref:')) later(); });
+    window.addEventListener('lightspace:signedout', () => { S.signedOut = true; render(); });
     S.route = parseRoute();
     lastVisit = await Data.Prefs.get('lastVisit', null);
     S.shortcuts = await Data.Prefs.get('singleKeyShortcuts', true);

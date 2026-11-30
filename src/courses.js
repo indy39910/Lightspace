@@ -17,7 +17,7 @@ const CoursesView = (() => {
       ${open ? `<div role="menu" aria-label="Options for ${esc(course.name)}" class="menu manage-menu">
         ${button('pin', pinned ? 'Unpin from sidebar' : 'Pin to top of sidebar')}
         <div role="group" aria-labelledby="move-${course.id}"><div class="lbl" id="move-${course.id}">Move to semester</div>${choices}</div>
-        ${button('hide', hidden ? 'Show in Satchel' : 'Hide from Satchel')}</div>` : ''}
+        ${button('hide', hidden ? 'Show in Lightspace' : 'Hide from Lightspace')}</div>` : ''}
     </div>`;
   }
 

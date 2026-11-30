@@ -1,8 +1,8 @@
 {
-  "name": "betterbrightspace",
-  "version": "0.3.2",
+  "name": "lightspace",
+  "version": "0.4.0",
   "private": true,
-  "description": "Satchel: an unofficial, read-only, faster front-end for NYP Brightspace, as a Tampermonkey userscript on the D2L API",
+  "description": "Lightspace: an unofficial, read-only, faster front-end for NYP Brightspace, as a Tampermonkey userscript on the D2L API",
   "scripts": {
     "test": "node --test test/*.test.js",
     "smoke": "node test/ui.smoke.js",
@@ -16,6 +16,6 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/indy39910/satchel.git"
+    "url": "https://github.com/indy39910/lightspace.git"
   }
 }

@@ -1,4 +1,4 @@
-/* Satchel course view: Content (tree + preview), Announcements, Due. Needs Core, Data, Kit. */
+/* Lightspace course view: Content (tree + preview), Announcements, Due. Needs Core, Data, Kit. */
 const CourseView = (() => {
   const { esc } = Core;
   const st = { key: null, expanded: {}, sel: null, filter: '', chip: 'all', newsSel: null, dueFilter: 'all', dl: null, previewMarkup: null, focusIdx: 0 };

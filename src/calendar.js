@@ -143,7 +143,7 @@ const CalendarView = (() => {
     const action = el.dataset.a, key = el.dataset.k;
     if (!action.startsWith('cal-')) return false;
     if (action === 'cal-export') {
-      Kit.saveBlob(new Blob([Core.calendarICS(model.visible)], { type: 'text/calendar;charset=utf-8' }), 'satchel-' + month.slice(0, 7) + '.ics');
+      Kit.saveBlob(new Blob([Core.calendarICS(model.visible)], { type: 'text/calendar;charset=utf-8' }), 'lightspace-' + month.slice(0, 7) + '.ics');
       return true;
     }
     if (action === 'cal-add') {

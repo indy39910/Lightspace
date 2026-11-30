@@ -1,8 +1,8 @@
-/* Entry: take over /d2l/home?satchel (or any /d2l/ page with #satchel); elsewhere add a small launcher. */
+/* Entry: take over /d2l/home?lightspace (or any /d2l/ page with #lightspace; the old ?satchel / #satchel still work); elsewhere add a small launcher. */
 (() => {
-  const isRoute = /[?&]satchel\b/.test(location.search) || location.hash === '#satchel';
+  const isRoute = /[?&](lightspace|satchel)\b/.test(location.search) || /^#(lightspace|satchel)$/.test(location.hash);
   if (isRoute) {
-    // Stop Brightspace's own page from loading its scripts and styles, then draw Satchel instead.
+    // Stop Brightspace's own page from loading its scripts and styles, then draw Lightspace instead.
     // (document.open/write can't be used here: browsers ignore document.open() once window.stop() has run.)
     try { window.stop(); } catch { /* ignore */ }
     const build = () => {
@@ -13,18 +13,18 @@
       html.append(head, body);
       const meta = document.createElement('meta'); meta.setAttribute('charset', 'utf-8');
       const vp = document.createElement('meta'); vp.name = 'viewport'; vp.content = 'width=device-width,initial-scale=1';
-      const title = document.createElement('title'); title.textContent = 'Satchel';
+      const title = document.createElement('title'); title.textContent = 'Lightspace';
       head.append(meta, vp, title);
-      const root = document.createElement('div'); root.id = 'satchel-root'; body.appendChild(root);
+      const root = document.createElement('div'); root.id = 'lightspace-root'; body.appendChild(root);
       return root;
     };
     UI.mount(build());
     return;
   }
   const addLauncher = () => {
-    if (document.getElementById('satchel-launch') || !document.body) return;
+    if (document.getElementById('lightspace-launch') || !document.body) return;
     const a = document.createElement('a');
-    a.id = 'satchel-launch'; a.href = '/d2l/home?satchel'; a.textContent = 'Open Satchel';
+    a.id = 'lightspace-launch'; a.href = '/d2l/home?lightspace'; a.textContent = 'Open Lightspace';
     a.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:2147483646;padding:9px 14px;border-radius:20px;background:#0F766E;color:#fff;' +
       'font:600 13px system-ui,sans-serif;text-decoration:none;box-shadow:0 3px 12px rgba(0,0,0,.25)';
     document.body.appendChild(a);

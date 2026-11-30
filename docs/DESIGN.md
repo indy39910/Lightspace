@@ -1,4 +1,4 @@
-# Design — Satchel
+# Design — Lightspace
 
 **Wireframes:** kept locally in **`private/design/`** (git-ignored, because they show real course data). See `private/design/README.md` there. Public screenshots, made from test fixtures, are in `docs/screenshots/`.
 - `private/design/screens/v0.3/` and `private/design/wireframes/v3/` are the v0.3 designs (now built).
@@ -6,7 +6,7 @@
 
 ## Principles
 1. **Fast first.** Show the saved copy instantly and refresh in the background. Never block the screen on a network call that has already succeeded once.
-2. **Honest.** Show only what Brightspace says. Label anything Satchel works out for itself, such as "Found in announcements" or "Week 7" detected from titles, and link to where it came from.
+2. **Honest.** Show only what Brightspace says. Label anything Lightspace works out for itself, such as "Found in announcements" or "Week 7" detected from titles, and link to where it came from.
 3. **One place for "what's next".** Home answers: what's this week, what's due, what's new.
 4. **Out to Brightspace for actions.** Anything that submits or changes data opens Brightspace, marked `↗`.
 

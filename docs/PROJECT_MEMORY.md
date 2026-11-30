@@ -1,4 +1,4 @@
-# Project memory — Satchel
+# Project memory — Lightspace
 
 A running log of decisions, findings and fixed bugs, so any agent can pick up where the last one stopped. Add dated entries at the bottom of each section. Don't record real grades, submissions or personal details.
 
@@ -47,6 +47,8 @@ A running log of decisions, findings and fixed bugs, so any agent can pick up wh
 - **2026-11-30 T12** The smoke suite uses Playwright and Chromium at 1440 and 1100 px to check focus, controls and target sizes with fictional fixtures.
 
 - **2026-11-30 v0.3.2 polish (from the 0.3.1 re-grade: layout 7.5, consistency 7.5, copy 8, density 7.5, 1100px 7, polish 7.5):** search results are grouped once per kind, keeping rank order inside each group, and file paths drop date suffixes. Agenda on the current month shows today to +30 days ("Next 30 days"), so past items and the month edge no longer hide upcoming work. Home: Next assessment rows show the course name and source, with Open ↗ / Read → on the right; "New since you last checked" moved under Due to balance the columns; week-card labels put the name first. Calendar side panels form two columns below 1280px. Semester menu counts say "N courses" and tick the current one. Announcement rows share the tree's inset. "N new" on course cards names announcements. "Download .ics" is a plain button. Multi-day calendar bars keep their titles on purpose; single-day chips were already dot + time.
+
+- **2026-11-30 v0.4.0 renamed Satchel → Lightspace** (a Brightspace parody). User-facing text, sun logo, `?lightspace` route (`?satchel` still works), launcher "Open Lightspace", `lightspace:*` events (so an old Satchel install on the same page can't cross-talk), DOM ids, .ics names, build output `lightspace.user.js`/`.meta.js`, GitHub repo `indy39910/lightspace`. The IndexedDB database stays `satchel`, so saved data carries over. Releases also attach `satchel.user.js`/`satchel.meta.js` copies so pre-rename installs still find updates.
 
 ## Findings (from a real student account, anonymised)
 - **API versions:** LE 1.100, LP 1.64.

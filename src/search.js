@@ -58,7 +58,7 @@ const Search = (() => {
         const entries = (deadlines?.v || []).filter((item) => Number(item.ou) === Number(c.id));
         const quizById = new Map((quizzes?.v || []).map((q) => [String(q.id), q]));
         const quizKeys = new Set();
-        const add = (kind, title, body, satchel, href, extra = {}) => out.push({ kind, title, body, satchel, href, c, ...extra });
+        const add = (kind, title, body, local, href, extra = {}) => out.push({ kind, title, body, local, href, c, ...extra });
         for (const d of entries) {
           const key = String(d.entityId);
           const q = d.kind === 'quiz' ? quizById.get(key) : null;
@@ -107,7 +107,7 @@ const Search = (() => {
       const badge = entry.kind === 'file' ? Kit.extBadge(entry.ext) : `<span class="search-badge search-badge--${entry.kind}">${typeLabels[entry.kind]}</span>`;
       const context = [entry.c.name, entry.detail].filter(Boolean).join(' · ');
       const snippet = entry.kind === 'news' ? Core.searchExcerpt(entry.body, query) : '';
-      groups.at(-1).rows.push(`<a class="search-result" href="${esc(entry.satchel)}" role="option" id="search-hit-${i}" aria-selected="false" tabindex="-1"
+      groups.at(-1).rows.push(`<a class="search-result" href="${esc(entry.local)}" role="option" id="search-hit-${i}" aria-selected="false" tabindex="-1"
         data-search="result" data-index="${i}">${badge}<span class="search-info"><strong>${Core.highlightSearch(entry.title, query)}</strong>
         <small><span class="dot" style="background:${entry.c.color}" aria-hidden="true"></span>${Core.highlightSearch(context, query)}${snippet ? ' · ' + Core.highlightSearch(snippet, query) : ''}</small></span><span class="search-enter">Enter to open</span></a>`);
     });
@@ -137,7 +137,7 @@ const Search = (() => {
     if (external) {
       const href = Kit.safeHref(result.href);
       if (href !== '#') window.open(href, '_blank', 'noopener,noreferrer');
-    } else navigate(result.satchel);
+    } else navigate(result.local);
   }
 
   function paintScopes() {

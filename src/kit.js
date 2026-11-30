@@ -1,4 +1,4 @@
-/* Satchel UI toolkit: shared helpers for the views. Needs Core. */
+/* Lightspace UI toolkit: shared helpers for the views. Needs Core. */
 const Kit = (() => {
   const { esc } = Core;
   const ORIGIN = location.origin;

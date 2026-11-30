@@ -7,7 +7,7 @@ const SettingsView = (() => {
   ];
   const keys = [['Ctrl K', 'Open Search'], ['/', 'Filter the content tree or open Search outside a course'],
     ['G then H', 'Go to Home'], ['G then C', 'Go to Calendar'], ['↑ ↓ ← →', 'Navigate the content tree, calendar or search results'],
-    ['Enter', 'Open the selected result in Satchel'], ['Ctrl + Enter', 'Open the selected result in Brightspace'], ['Esc', 'Close Search or menus']];
+    ['Enter', 'Open the selected result in Lightspace'], ['Ctrl + Enter', 'Open the selected result in Brightspace'], ['Esc', 'Close Search or menus']];
   let draft = null, showReset = false, saved = false, notice = '';
 
   function render(vm, { syncing, synced, error, shortcuts }) {
@@ -16,13 +16,13 @@ const SettingsView = (() => {
       ${Kit.pageHead('Saved in this browser only', 'Settings')}
       <section class="panel" aria-labelledby="settings-you"><h2 id="settings-you">You</h2>
       <form class="settings-name" data-a="settings-name">
-        <label for="preferred-name">What should Satchel call you?</label>
+        <label for="preferred-name">What should Lightspace call you?</label>
         <div class="row-gap"><input id="preferred-name" type="text" value="${esc(draft ?? vm.displayName)}" maxlength="80" placeholder="${esc(vm.brightspaceName)}" aria-describedby="settings-name-help"><button class="btn" id="save-name" type="submit">Save name</button></div>
         <span id="settings-name-help" class="sub">${vm.brightspaceName ? 'Brightspace name: ' + esc(vm.brightspaceName) + '. ' : ''}Leave blank to use your Brightspace name.</span>
         ${saved ? '<span class="sub" role="status">Saved</span>' : ''}
       </form></section>
       <section class="panel" aria-labelledby="settings-courses"><h2 id="settings-courses">Courses &amp; semesters</h2>
-        <p class="sub">Move courses between semesters, hide courses from Satchel, or pin them to the sidebar.</p>
+        <p class="sub">Move courses between semesters, hide courses from Lightspace, or pin them to the sidebar.</p>
         ${rows ? CoursesView.renderList(vm) : '<p class="sub">No courses saved. Use Refresh to load your courses.</p>'}
         <a class="link" href="#/courses">See all ${rows} courses →</a></section>
       <section class="panel" aria-labelledby="settings-sync"><h2 id="settings-sync">Sync</h2>
@@ -31,10 +31,10 @@ const SettingsView = (() => {
         <div class="row-gap"><button class="btn pri" data-a="settings-sync" aria-disabled="${!!syncing}">Sync everything now</button>
         <span class="sub">${syncing ? 'Syncing…' : error ? esc(error) : synced ? `Last full sync ${Kit.ago(synced.at)} · ${synced.count} courses${synced.seconds ? ` · ${synced.seconds}s` : ''}` : ''}</span></div></section>
       <section class="panel" aria-labelledby="settings-data"><h2 id="settings-data">Data on this device</h2>
-        <p class="sub">Satchel saves course data in this browser so it opens quickly. File contents stay in Brightspace.</p>
+        <p class="sub">Lightspace saves course data in this browser so it opens quickly. File contents stay in Brightspace.</p>
         <div class="settings-actions"><span>Saved course data</span><button class="btn" data-a="settings-clear" aria-disabled="${!!syncing}">Clear and re-sync</button>
         <span>Your marks and preferences</span><button class="btn danger" data-a="settings-reset" aria-expanded="${showReset}" aria-disabled="${!!syncing}">Reset preferences</button></div>
-        ${showReset ? '<div class="settings-confirm" role="group" aria-label="Confirm reset"><strong>Reset all Satchel preferences?</strong><p class="sub">Your preferred name, course organisation, saved dates and read status will be cleared.</p><div class="row-gap"><button class="btn" data-a="settings-cancel">Cancel</button><button class="btn danger" data-a="settings-confirm">Reset now</button></div></div>' : ''}
+        ${showReset ? '<div class="settings-confirm" role="group" aria-label="Confirm reset"><strong>Reset all Lightspace preferences?</strong><p class="sub">Your preferred name, course organisation, saved dates and read status will be cleared.</p><div class="row-gap"><button class="btn" data-a="settings-cancel">Cancel</button><button class="btn danger" data-a="settings-confirm">Reset now</button></div></div>' : ''}
         ${notice ? `<p class="sub" role="status">${esc(notice)}</p>` : ''}</section>
       <section class="panel" aria-labelledby="settings-keys"><h2 id="settings-keys">Keyboard shortcuts</h2>
         <label class="sync-option"><input type="checkbox" data-a="settings-shortcuts" ${shortcuts ? 'checked' : ''}> Single-key shortcuts (/, G then H, G then C)</label>

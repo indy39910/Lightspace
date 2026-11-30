@@ -1,6 +1,6 @@
 # Security
 
-Satchel runs inside your signed-in Brightspace session, so security problems matter even though it's read-only.
+Lightspace runs inside your signed-in Brightspace session, so security problems matter even though it's read-only.
 
 ## Reporting
 Please **don't open a public issue** for a vulnerability. Use GitHub's private reporting instead: **Security → Report a vulnerability** on this repository. Include the version (shown in Tampermonkey), steps to reproduce, and what an attacker could do.

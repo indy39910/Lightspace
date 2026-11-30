@@ -1,6 +1,6 @@
-# CLAUDE.md — Satchel
+# CLAUDE.md — Lightspace
 
-Satchel is a faster, cleaner front-end for NYP's Brightspace (D2L). It's a **Tampermonkey userscript** that takes over `https://nyplms.polite.edu.sg/d2l/home?satchel` and draws its own UI from the **Brightspace (D2L Valence) REST API**, using the student's existing login. Users are desktop only (Chrome, Edge, Firefox). Phones use the native Pulse app.
+Lightspace is a faster, cleaner front-end for NYP's Brightspace (D2L). It's a **Tampermonkey userscript** that takes over `https://nyplms.polite.edu.sg/d2l/home?lightspace` and draws its own UI from the **Brightspace (D2L Valence) REST API**, using the student's existing login. Users are desktop only (Chrome, Edge, Firefox). Phones use the native Pulse app.
 
 Read before changing anything:
 - `docs/HANDOFF.md`: the current tasks and what "done" means for each.
@@ -14,7 +14,7 @@ Read before changing anything:
 npm install              # dev only: playwright-core for the UI smoke test (uses an installed Chrome/Chromium)
 npm test                 # unit tests for src/core.js (node:test)
 npm run smoke            # headless Chromium UI flow test (fixtures in test/fixtures.js)
-npm run build            # src/* -> dist/satchel.user.js (bump `version` in build.js first)
+npm run build            # src/* -> dist/lightspace.user.js (bump `version` in build.js first)
 npm run harness          # writes test/harness.html: the real UI against fixture data, no network
 ```
 Before handing work back, run tests and the smoke test, then build. While iterating, run only what you touched.
@@ -30,7 +30,7 @@ For visual checks, open `test/harness.html#/course/200120` in a browser, or scre
 | `src/kit.js` | UI helpers: `safeHref`, `safeOutHref`, `fileUrl`, `extBadge`, `sanitizeInto` (allowlist HTML), `makeZip`, folder save. |
 | `src/course.js` | Course view: Content (tree and preview), Announcements, Due. Updates screen regions in place so the PDF iframe survives re-renders. |
 | `src/ui.js` | Shell: CSS tokens, hash router (`#/`, `#/course/{ou}/{tab}/{sel}`), sidebar, Home. |
-| `src/main.js` | Entry: on `?satchel`, runs `window.stop()` and rebuilds the page with DOM calls. Elsewhere, adds the "Open Satchel" launcher. |
+| `src/main.js` | Entry: on `?lightspace`, runs `window.stop()` and rebuilds the page with DOM calls. Elsewhere, adds the "Open Lightspace" launcher. |
 
 ## Hard rules
 1. **Read-only.** Only GET requests to Brightspace. Never submit, post, mark complete or change anything. Quizzes, uploads and discussions link out to Brightspace (`↗`).

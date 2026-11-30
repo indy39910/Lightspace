@@ -1,13 +1,13 @@
-# Satchel
+# Lightspace
 
-*A better Brightspace.*
+*A lighter Brightspace.*
 
-[![CI](https://github.com/indy39910/satchel/actions/workflows/ci.yml/badge.svg)](https://github.com/indy39910/satchel/actions/workflows/ci.yml)
+[![CI](https://github.com/indy39910/lightspace/actions/workflows/ci.yml/badge.svg)](https://github.com/indy39910/lightspace/actions/workflows/ci.yml)
 
-Satchel is a faster, cleaner front-end for **NYP Brightspace**. It's a Tampermonkey userscript that draws its own interface from Brightspace's API, using your normal login.
+Lightspace is a faster, cleaner front-end for **NYP Brightspace**. It's a Tampermonkey userscript that draws its own interface from Brightspace's API, using your normal login.
 
 > **Unofficial.** Not affiliated with, or endorsed by, Nanyang Polytechnic or D2L. Brightspace is a trademark of D2L Corporation.
-> **Read-only.** Satchel only reads your data (HTTP GET). It never submits, posts or changes anything. Quizzes, uploads and discussions open in Brightspace.
+> **Read-only.** Lightspace only reads your data (HTTP GET). It never submits, posts or changes anything. Quizzes, uploads and discussions open in Brightspace.
 
 ![Home](docs/screenshots/home.png)
 
@@ -33,14 +33,14 @@ Screenshots use made-up test data.
 
 ## Install
 1. Install [Tampermonkey](https://www.tampermonkey.net/) in Chrome, Edge or Firefox.
-2. **Chrome and Edge only:** open `chrome://extensions` (or `edge://extensions`), open Tampermonkey's **Details**, and turn on **Allow user scripts**. On older versions, turn on **Developer mode** instead. Without this, Satchel silently does nothing.
-3. Open **[satchel.user.js from the latest release](https://github.com/indy39910/satchel/releases/latest/download/satchel.user.js)**. Tampermonkey offers to install it.
-4. Sign in to Brightspace as usual, then open `https://nyplms.polite.edu.sg/d2l/home?satchel`, or click **Open Satchel** at the bottom left of any Brightspace page.
+2. **Chrome and Edge only:** open `chrome://extensions` (or `edge://extensions`), open Tampermonkey's **Details**, and turn on **Allow user scripts**. On older versions, turn on **Developer mode** instead. Without this, Lightspace silently does nothing.
+3. Open **[lightspace.user.js from the latest release](https://github.com/indy39910/lightspace/releases/latest/download/lightspace.user.js)**. Tampermonkey offers to install it.
+4. Sign in to Brightspace as usual, then open `https://nyplms.polite.edu.sg/d2l/home?lightspace`, or click **Open Lightspace** at the bottom left of any Brightspace page.
 
 The first visit reads each course in the current semester once (about 5 seconds). Tampermonkey checks this repo's releases for updates.
 
 ### Troubleshooting
-- **Nothing happens (no "Open Satchel" button):** turn on **Allow user scripts** (step 2), then reload the page.
+- **Nothing happens (no "Open Lightspace" button):** turn on **Allow user scripts** (step 2), then reload the page.
 - **The install link downloads a file:** in the Tampermonkey dashboard, use **Utilities → Import from URL** and paste the link from step 3.
 - **Blank page or endless loading:**
   - Make sure you're signed in to Brightspace in that browser.
@@ -64,12 +64,12 @@ The first visit reads each course in the current semester once (about 5 seconds)
 npm install          # dev only: playwright-core for the UI smoke test (needs Chrome or Chromium installed)
 npm test             # unit tests for src/core.js
 npm run smoke        # headless UI flow test against fixtures
-npm run build        # src/* -> dist/satchel.user.js (+ .meta.js)
+npm run build        # src/* -> dist/lightspace.user.js (+ .meta.js)
 npm run harness      # test/harness.html: the real UI on fixture data, no network
 ```
 Source is plain JavaScript with no runtime dependencies. `build.js` joins `src/` into one userscript. Read [`CLAUDE.md`](CLAUDE.md) for the architecture and the hard rules (read-only, escaping, Singapore time, accessibility). Design notes are in [`docs/DESIGN.md`](docs/DESIGN.md) and API findings in [`docs/API.md`](docs/API.md).
 
-**Releasing:** bump `version` in `build.js` and `package.json` and push. Then either push a tag `vX.Y.Z`, or create a release with that tag on GitHub. The release workflow tests, builds and attaches `satchel.user.js` and `satchel.meta.js` either way.
+**Releasing:** bump `version` in `build.js` and `package.json` and push. Then either push a tag `vX.Y.Z`, or create a release with that tag on GitHub. The release workflow tests, builds and attaches `lightspace.user.js` and `lightspace.meta.js` either way.
 
 ## Also in this repo
 [`tools/d2l-bulk-download.user.js`](tools/bulk-download.README.md): a standalone userscript that bulk-downloads a course's files with a file-tree picker.

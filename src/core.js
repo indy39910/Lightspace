@@ -1,4 +1,4 @@
-/* Satchel core: pure functions, no DOM or network. Tested in Node with node:test. */
+/* Lightspace core: pure functions, no DOM or network. Tested in Node with node:test. */
 const Core = (() => {
   const TZ = 'Asia/Singapore';
   const DAY = 864e5;
@@ -342,10 +342,10 @@ const Core = (() => {
         ? ['DTSTART:' + iso(localInstant(firstDay, item.time))] : firstDay
         ? ['DTSTART;VALUE=DATE:' + firstDay.replace(/-/g, ''), 'DTEND;VALUE=DATE:' + addDays(item.end || firstDay, 1).replace(/-/g, '')]
         : ['DTSTART:' + iso(item.opensAt || item.at), ...(item.opensAt && Date.parse(item.at) > Date.parse(item.opensAt) ? ['DTEND:' + iso(item.at)] : [])];
-      return ['BEGIN:VEVENT', 'UID:' + uid + '@satchel', 'DTSTAMP:' + iso(now), ...times,
+      return ['BEGIN:VEVENT', 'UID:' + uid + '@lightspace', 'DTSTAMP:' + iso(now), ...times,
         'SUMMARY:' + field(item.title), ...(item.course ? ['DESCRIPTION:' + field(item.course)] : []), 'END:VEVENT'];
     });
-    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Satchel//Calendar//EN', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR', ''].map(fold).join('\r\n');
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Lightspace//Calendar//EN', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR', ''].map(fold).join('\r\n');
   }
 
   /** Module for this week, the next one and the latest past one. Uses title dates first, then "Week N" + week1. */

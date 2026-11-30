@@ -1,8 +1,8 @@
-/* Satchel data layer: D2L API client, IndexedDB cache (stale-while-revalidate) and sync. Needs Core. */
+/* Lightspace data layer: D2L API client, IndexedDB cache (stale-while-revalidate) and sync. Needs Core. */
 const Data = (() => {
   const V = { le: '1.67', lp: '1.43' };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const emit = (type, detail) => { try { window.dispatchEvent(new CustomEvent('satchel:' + type, { detail })); } catch { /* not in a browser */ } };
+  const emit = (type, detail) => { try { window.dispatchEvent(new CustomEvent('lightspace:' + type, { detail })); } catch { /* not in a browser */ } };
 
   class ApiError extends Error {
     constructor(status, path, why) { super(`${status} ${why || ''} ${path}`.trim()); this.status = status; this.path = path; this.why = why; }
