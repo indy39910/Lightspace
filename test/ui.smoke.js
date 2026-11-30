@@ -33,7 +33,7 @@ async function saveColdManualMode(context, harness) {
     await cold.goto(harness + '?#/settings');
     await cold.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
     await cold.getByRole('radio', { name: /Only on Refresh/ }).check();
-    await cold.waitForFunction(async () => (await fixture.cache.getRec('pref:syncFrequency'))?.v === 'manual');
+    await cold.waitForFunction(async () => (await fixture.stored('pref:syncFrequency'))?.v === 'manual');
     await cold.evaluate(async () => {
       const request = indexedDB.open('satchel', 1);
       await new Promise((resolve, reject) => {
@@ -521,7 +521,7 @@ async function run() {
     const btnRefresh = page.locator('.side').getByRole('button', { name: 'Refresh' });
     const singleKeys = page.getByRole('checkbox', { name: /Single-key shortcuts/ });
     await singleKeys.uncheck();
-    await page.waitForFunction(async () => (await fixture.cache.getRec('pref:singleKeyShortcuts'))?.v === false);
+    await page.waitForFunction(async () => (await fixture.stored('pref:singleKeyShortcuts'))?.v === false);
     await page.keyboard.press('/');
     assert.equal(await search.isVisible(), false);
     await page.keyboard.press('Control+k');
@@ -538,11 +538,11 @@ async function run() {
     await page.getByRole('region', { name: 'Data on this device' }).scrollIntoViewIfNeeded();
     await checkView('settings-bottom');
     await page.getByRole('combobox', { name: 'Semester for Electronic Circuit Analysis' }).selectOption('26S1');
-    await page.waitForFunction(async () => (await fixture.cache.getRec('pref:semOverrides'))?.v[200112] === '26S1');
+    await page.waitForFunction(async () => (await fixture.stored('pref:semOverrides'))?.v[200112] === '26S1');
     await page.getByRole('checkbox', { name: 'Hide Electronic Circuit Analysis' }).check();
-    await page.waitForFunction(async () => (await fixture.cache.getRec('pref:hiddenCourses'))?.v.includes(200112));
+    await page.waitForFunction(async () => (await fixture.stored('pref:hiddenCourses'))?.v.includes(200112));
     await visit.check();
-    await page.waitForFunction(async () => (await fixture.cache.getRec('pref:syncFrequency'))?.v === 'visit');
+    await page.waitForFunction(async () => (await fixture.stored('pref:syncFrequency'))?.v === 'visit');
     await page.reload(); await heading('Settings');
     assert.equal(await visit.isChecked(), true);
     assert.equal(await nameField.inputValue(), 'Alex Example');
@@ -560,7 +560,7 @@ async function run() {
     await page.waitForFunction((n) => fixture.calls.filter(({ url }) => url.includes('/enrollments/')).length > n, visitCalls);
     assert.equal(await courseCalls(), visitCalls + 1);
     await defaultMode.check();
-    await page.waitForFunction(async () => (await fixture.cache.getRec('pref:syncFrequency'))?.v === 'stale');
+    await page.waitForFunction(async () => (await fixture.stored('pref:syncFrequency'))?.v === 'stale');
     await page.reload(); await heading('Settings');
     assert.equal(await defaultMode.isChecked(), true);
     const newsPath = '/d2l/api/le/1.100/200120/news/';
@@ -587,7 +587,7 @@ async function run() {
     assert.equal(await page.evaluate(() => fixture.cache.getRec('grades:200120')), null);
     await nav('#/settings').click(); await heading('Settings');
     await manual.check();
-    await page.waitForFunction(async () => (await fixture.cache.getRec('pref:syncFrequency'))?.v === 'manual');
+    await page.waitForFunction(async () => (await fixture.stored('pref:syncFrequency'))?.v === 'manual');
     await page.reload(); await heading('Settings');
     assert.equal(await manual.isChecked(), true);
     assert.equal(await fetchCount(), 0);
@@ -669,8 +669,8 @@ async function run() {
     await nav('#/').click(); await heading('Good afternoon, Alex');
     await page.evaluate(() => fixture.advance(6000));
     await nav('#/settings').click(); await heading('Settings');
-    await page.waitForFunction(async () => !!(await fixture.cache.getRec('pref:lastVisit')));
-    const baseline = await page.evaluate(async () => (await fixture.cache.getRec('pref:lastVisit')).v);
+    await page.waitForFunction(async () => !!(await fixture.stored('pref:lastVisit')));
+    const baseline = await page.evaluate(async () => (await fixture.stored('pref:lastVisit')).v);
     await page.evaluate(async () => {
       fixture.advance(60000);
       const news = (await fixture.cache.getRec('news:200120')).v;
@@ -696,7 +696,7 @@ async function run() {
     await checkView('home-visit-summary');
     await visitStrip.getByRole('button', { name: 'Dismiss' }).click();
     await visitStrip.waitFor({ state: 'hidden' });
-    const savedVisit = await page.evaluate(async () => (await fixture.cache.getRec('pref:lastVisit')).v);
+    const savedVisit = await page.evaluate(async () => (await fixture.stored('pref:lastVisit')).v);
     assert.ok(savedVisit.at > baseline.at);
     assert.ok(savedVisit.gradeIds[200120].includes('92'));
     await saveColdManualMode(context, harness);

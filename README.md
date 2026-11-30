@@ -61,7 +61,7 @@ The first visit reads each course in the current semester once (about 5 seconds)
 
 ## Develop
 ```bash
-npm install          # dev only: jsdom for the UI smoke test
+npm install          # dev only: playwright-core for the UI smoke test (needs Chrome or Chromium installed)
 npm test             # unit tests for src/core.js
 npm run smoke        # headless UI flow test against fixtures
 npm run build        # src/* -> dist/satchel.user.js (+ .meta.js)

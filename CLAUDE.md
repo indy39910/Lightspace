@@ -11,9 +11,9 @@ Read before changing anything:
 
 ## Commands
 ```bash
-npm install              # dev only: jsdom for the UI smoke test
+npm install              # dev only: playwright-core for the UI smoke test (uses an installed Chrome/Chromium)
 npm test                 # unit tests for src/core.js (node:test)
-npm run smoke            # headless UI flow test (jsdom + fixtures in test/fixtures.js)
+npm run smoke            # headless Chromium UI flow test (fixtures in test/fixtures.js)
 npm run build            # src/* -> dist/satchel.user.js (bump `version` in build.js first)
 npm run harness          # writes test/harness.html: the real UI against fixture data, no network
 ```
