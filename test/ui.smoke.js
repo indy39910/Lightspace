@@ -488,8 +488,8 @@ async function run() {
     assert.equal(await courses().filter({ hasText: 'Problem Solving with Calculus' }).count(), 0);
     await nav('#/').click();
     await page.locator('.card').filter({ hasText: 'Data Analysis' }).waitFor();
-    assert.equal(await page.locator('.card').filter({ hasText: 'Problem Solving with Calculus' }).count(), 0);
-    assert.equal(await page.locator('section[aria-labelledby=due] .due').filter({ hasText: 'Assignment 1' }).count(), 0);
+    await page.locator('.card[href^="#/course/200111"]').waitFor({ state: 'detached' });
+    await page.locator('section[aria-labelledby=due] .due').filter({ hasText: 'Assignment 1' }).waitFor({ state: 'detached' });
     await page.locator('.sem > button').click();
     await page.locator('#semester-options').getByRole('button', { name: /Semester 1/ }).click();
     await page.locator('.card').filter({ hasText: 'Problem Solving with Calculus' }).waitFor();
