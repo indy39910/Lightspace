@@ -9,7 +9,7 @@ The sidebar currently uses a placeholder sun icon.
 
 ## How agents work on this repo
 1. **Clone `indy39910/lightspace`** and work there. Don't work from an older local copy; old copies can contain real student data.
-2. **Branch** `codex/<task>`, and push only that branch. Don't push to `main` and don't create tags or releases. Indy reviews and merges, then publishes the release.
+2. **Branch** `codex/<task>`, and push only that branch, unless the task says otherwise (T13 is delivered as a local folder). Don't push to `main` and don't create tags or releases. Indy reviews and merges, then publishes the release.
 3. **Before handing back:** run `npm test`, `npm run smoke` and `npm run build`. All must pass. Bump `version` in `build.js` **and** `package.json`. Add one dated line to `docs/PROJECT_MEMORY.md`.
 4. **Public repo:**
    - No real course IDs, codes, names or announcement text.
@@ -61,22 +61,15 @@ Lightspace is a parody of Brightspace. The logo is a **desk lamp that forms the 
 
 Also explore **two alternatives** (for example a monoline outline closer to the sketch, and a solid filled version) in `preview.html`. Implement the one you recommend, and say why in your report.
 
-### Use it in the app
-- **Sidebar brand** (`src/ui.js`, `sidebar()`):
-  - Replace the sun icon and "Lightspace" text with the wordmark, as inline SVG (white-on-teal badge or teal mark, whichever reads better at 28px tall).
-  - Give it `role="img"` and `aria-label="Lightspace"`.
-- **Launcher button** ("Open Lightspace", `src/main.js`): add the mono mark before the text.
-- **Userscript header:** add `@icon` with the mark as a `data:image/svg+xml;base64,…` URI, generated in `build.js` from `docs/brand/lightspace-mark.svg`. If Tampermonkey doesn't show SVG data URIs, fall back to `@icon https://raw.githubusercontent.com/indy39910/lightspace/main/docs/brand/lightspace-mark.svg`, and say which you used.
-- **README:** replace the `# Lightspace` heading with the wordmark image (light and dark via `<picture>` and `prefers-color-scheme`). Keep a text heading for accessibility.
+### How to deliver (no branch for this task)
+- **Design files only.** Don't change `src/`, `build.js`, the README or anything else in the repo. Claude wires the logo into the app afterwards.
+- Write everything into **one local folder** named `lightspace-brand/`, with the files from the table above (`preview.html` and `README.md` included). Tell Indy where the folder is. Indy copies it to `docs/brand/` in the main project folder.
+- Don't push to GitHub, and don't create branches, tags or releases. PNGs are fine inside this folder if `preview.html` needs them, but SVG is preferred.
 
 ### Accept
-- All SVGs are valid, use no `<text>` elements, and have no external references.
-- `preview.html` opens offline.
-- The mark is clearly an L at 16px in `preview.html`.
-- The sidebar wordmark is at least 40px wide and stays crisp. Smoke tests pass, and the brand keeps its accessible name "Lightspace".
-- `@icon` is present in `dist/lightspace.meta.js`.
-- Version **0.4.1**, plus a `PROJECT_MEMORY.md` line.
-- Pushed to branch `codex/logo` only.
+- All SVGs are valid, use no `<text>` elements, and have no external references. `preview.html` opens offline.
+- The mark is clearly an L at 16px in `preview.html`, and the wordmark is crisp at 28px tall (sidebar size).
+- The report says which variant you recommend and why, and how the geometry was set (cap height, stroke width).
 
 ---
 
