@@ -60,7 +60,7 @@ npm run harness      # test/harness.html: the real UI on fixture data, no networ
 ```
 Source is plain JavaScript with no runtime dependencies. `build.js` joins `src/` into one userscript. Read [`CLAUDE.md`](CLAUDE.md) for the architecture and the hard rules (read-only, escaping, Singapore time, accessibility). Design notes are in [`docs/DESIGN.md`](docs/DESIGN.md) and API findings in [`docs/API.md`](docs/API.md).
 
-**Releasing:** bump `version` in `build.js` and `package.json`, then push a tag `vX.Y.Z`. The release workflow tests, builds and attaches the userscript.
+**Releasing:** bump `version` in `build.js` and `package.json` and push. Then either push a tag `vX.Y.Z`, or create a release with that tag on GitHub. The release workflow tests, builds and attaches `satchel.user.js` and `satchel.meta.js` either way.
 
 ## Also in this repo
 [`tools/d2l-bulk-download.user.js`](tools/bulk-download.README.md): a standalone userscript that bulk-downloads a course's files with a file-tree picker.
