@@ -37,6 +37,8 @@ A running log of decisions, findings and fixed bugs, so any agent can pick up wh
 
 - **2026-11-30 v0.3.0 public release prep:** briefly renamed to "Better Brightspace", then reverted: Satchel is shorter; the GitHub repo is `indy39910/satchel`. Userscript header gets `@updateURL`/`@downloadURL` pointing at GitHub releases (`satchel.meta.js` / `.user.js`). Real-account data, wireframes and the design canvas moved to git-ignored `private/`; fixtures and tests use made-up IDs, codes (`AB1C5x`) and names. CI runs tests, smoke and build; tagging `vX.Y.Z` publishes a release.
 
+- **2026-11-30 v0.3.0 review (two graders, visuals + accessibility):** visuals 6.5, accessibility 6.5, robustness 4.5. Main causes: whole-region `innerHTML` re-renders lose focus, and pages don't share one frame. Findings are in `docs/HANDOFF.md` T12.
+
 ## Findings (from a real student account, anonymised)
 - **API versions:** LE 1.100, LP 1.64.
 - **Course codes** look like `26S2-AB1C55 - COURSE NAME`; the prefix gives the semester. Some courses (student life, resource pages) have no prefix.
