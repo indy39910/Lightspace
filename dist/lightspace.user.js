@@ -2332,11 +2332,15 @@ const SettingsView = (() => {
     ['G then H', 'Go to Home'], ['G then C', 'Go to Calendar'], ['↑ ↓ ← →', 'Navigate the content tree, calendar or search results'],
     ['Enter', 'Open the selected result in Lightspace'], ['Ctrl + Enter', 'Open the selected result in Brightspace'], ['Esc', 'Close Search or menus']];
   let draft = null, showReset = false, saved = false, notice = '';
+  const setDarkMode = (enabled) => document.documentElement.toggleAttribute('data-lightspace-dark', enabled);
+  const loadAppearance = async () => setDarkMode((await Data.Prefs.get('darkMode', false)) === true);
 
   function render(vm, { syncing, synced, error, shortcuts }) {
     const rows = Object.keys(vm.allById).length;
     return `<div class="page settings-wrap">
       ${Kit.pageHead('Saved in this browser only', 'Settings')}
+      <section class="panel" aria-labelledby="settings-appearance"><h2 id="settings-appearance">Appearance</h2>
+        <label class="sync-option"><input type="checkbox" data-a="settings-dark-mode" ${document.documentElement.hasAttribute('data-lightspace-dark') ? 'checked' : ''}> Dark mode</label></section>
       <section class="panel" aria-labelledby="settings-you"><h2 id="settings-you">You</h2>
       <form class="settings-name" data-a="settings-name">
         <label for="preferred-name">What should Lightspace call you?</label>
@@ -2380,6 +2384,11 @@ const SettingsView = (() => {
   }
 
   async function onChange(el, refresh) {
+    if (el.dataset.a === 'settings-dark-mode') {
+      setDarkMode(el.checked);
+      await Data.Prefs.set('darkMode', el.checked);
+      return;
+    }
     if (el.dataset.a !== 'settings-frequency') return;
     await Data.Prefs.set('syncFrequency', el.value);
     Data.setPolicy(el.value);
@@ -2403,6 +2412,7 @@ const SettingsView = (() => {
       el.disabled = true;
       try {
         await Data.resetPreferences();
+        setDarkMode(false);
         Data.setPolicy('stale');
         handlers.reset();
         draft = null; saved = false; showReset = false;
@@ -2424,7 +2434,7 @@ const SettingsView = (() => {
     return true;
   }
 
-  return { title: 'Settings', render, onClick, onChange, onInput, onSubmit, onKey,
+  return { title: 'Settings', loadAppearance, render, onClick, onChange, onInput, onSubmit, onKey,
     leave: () => { showReset = false; saved = false; notice = ''; draft = null; } };
 })();
 
@@ -2740,6 +2750,27 @@ const UI = (() => {
   details.panel summary{cursor:pointer;min-height:40px;display:flex;align-items:center}
   .page a:not(.card,.due,.file,.search-result),.cal-event a,.cal-suggestion a,.course-inner .panel>a,.settings-course>a,.attachment-preview a{display:inline-flex;align-items:center;min-height:40px}
   .settings-course select{appearance:none;padding-right:28px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%235B616E'/%3E%3C/svg%3E") no-repeat right 8px center}
+  :root[data-lightspace-dark]{
+    color-scheme:dark;
+    --bg:#111418;--side:#171B20;--card:#1E242B;--line:#38424E;--line2:#2A333D;--ctl:#758394;
+    --ink:#F2F4F6;--mute:#B1BCC8;--acc:#75D7C5;--acc-ink:#9BE8DA;--acc-soft:#203D3B;
+    --warn:#FFD196;--warn-soft:#49331E;--bad:#FF9EB5;--ok:#9AE6B4;--ok-soft:#233C30;
+  }
+  :where(:root[data-lightspace-dark]) :is(.sem>button,.menu,.btn,.tree-pane,.chip-b,.pv-frame,.pv-box,.mod-list,.reader .ann-html){
+    background-color:var(--card);
+  }
+  :where(:root[data-lightspace-dark]) .btn.ghost{background-color:transparent}
+  :where(:root[data-lightspace-dark]) :is(.hov:hover:not(.on,.sel),.menu button:hover:not([aria-current=true],[aria-checked=true]),
+    .btn:hover:not(.pri,.done),.tr:hover:not(.sel)){background-color:var(--line2)}
+  :where(:root[data-lightspace-dark]) :is(.btn.pri,.cal-today){color:var(--bg);background:var(--acc)}
+  :where(:root[data-lightspace-dark]) .btn.pri:hover{background:var(--acc-ink)}
+  :where(:root[data-lightspace-dark]) :is(.chip-b.on,.search-scopes button[aria-pressed=true]){color:var(--bg);background:var(--ink)}
+  :where(:root[data-lightspace-dark]) .pill{background:var(--line2)}
+  :where(:root[data-lightspace-dark]) :is(.badge,.pill.ok){background:var(--acc-soft)}
+  :where(:root[data-lightspace-dark]) .banner{color:var(--warn)}
+  :where(:root[data-lightspace-dark]) .skel{background-image:linear-gradient(90deg,var(--line2),var(--card),var(--line2))}
+  :where(:root[data-lightspace-dark]) .cal-chip.deadline{background:color-mix(in srgb,var(--course-color,var(--warn)) 20%,var(--card))}
+  :where(:root[data-lightspace-dark]) .settings-course select{appearance:auto;background-image:none}
   `;
 
   const S = { semKey: null, semOpen: false, shortcuts: true, open: new Set(), syncing: null, error: null, signedOut: false, vm: null, route: { view: 'home' } };
@@ -3281,6 +3312,7 @@ const UI = (() => {
   }
 
   async function mount(el) {
+    await SettingsView.loadAppearance();
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     el.innerHTML = `<a class="btn pri skip-link" href="#lightspace-main">Skip to content</a><div class="sr-only" data-live role="status" aria-live="polite"></div><div class="app"><nav class="side" aria-label="Lightspace"></nav><main id="lightspace-main" class="home" tabindex="-1"><div class="page" aria-busy="true"><div class="skel"></div><div class="skel"></div></div></main></div>`;
     side = el.querySelector('.side'); main = el.querySelector('main');
