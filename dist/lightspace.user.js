@@ -230,6 +230,7 @@ const Core = (() => {
   const assessment = /\b(?:tests?|quiz(?:zes)?|icas?|practicals?|assess(?:ment|ed|ing)?s?|submissions?|due|deadlines?|submit|reports?|assignments?|labs?|presentations?)\b/i;
   const monthName = 'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?';
   const weekdayName = 'Mon(?:day)?|Tue(?:s(?:day)?)?|Wed(?:nesday)?|Thu(?:rs?(?:day)?)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?';
+  const fullWeekday = /^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)$/i;
   const dateNumber = '\\d{1,2}(?:st|nd|rd|th)?';
   const writtenYear = '(?:\\s+((?:19|20|21)\\d{2})\\b(?!\\s*(?:am|pm|hrs)\\b))?';
   const dayFirst = new RegExp('\\b(' + dateNumber + ')\\s+(' + monthName + ')\\b\\.?' + writtenYear, 'gi');
@@ -305,7 +306,9 @@ const Core = (() => {
   function announcementDates(phrase, published, week1) {
     const range = parseWeek(phrase);
     if (range.start) return [{ start: range.start, end: range.end, phrase: weekDates.exec(phrase)[0] }];
-    const weekdays = [...phrase.matchAll(weekdayDates)];
+    // Outside a numbered week, lowercase abbreviations can be ordinary words (“sat the test”).
+    const weekdays = [...phrase.matchAll(weekdayDates)].filter(({ groups: { day } }) =>
+      !day || /^[A-Z]/.test(day) || fullWeekday.test(day));
     const written = [...phrase.matchAll(dayFirst), ...phrase.matchAll(monthFirst)]
       .sort((a, b) => a.index - b.index || b[0].length - a[0].length)
       .filter((m, i, all) => !i || m.index >= all[i - 1].index + all[i - 1][0].length);

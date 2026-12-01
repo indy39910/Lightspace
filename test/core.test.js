@@ -158,8 +158,22 @@ test('announcement weekdays and relative days use the Singapore publication date
   assert.deepEqual(find('There is a quiz this week', '2026-12-05'), []);
 });
 
+test('standalone weekday abbreviations in announcements require a capital letter', () => {
+  const find = (title) => C.findDatesInAnnouncements([{ ou: 200111, id: 23, title, at: '2026-12-01' }], null);
+  for (const wording of [
+    'Students who sat the test',
+    'Students who sat the test last week',
+    'Bring your laptop, we will sun-dry the samples before the lab',
+    'Quiz on sat', 'Quiz this sat', 'Quiz next sat', 'Quiz coming sat',
+  ]) assert.deepEqual(find(wording), [], wording);
+
+  const [abbreviated] = find('Quiz on Sat 2pm');
+  assert.deepEqual([abbreviated.start, abbreviated.time], ['2026-12-05', '14:00']);
+  assert.equal(find('quiz this saturday')[0].start, '2026-12-05');
+});
+
 test('announcement weekdays tied to a teaching week require a known week and cannot be in the past', () => {
-  for (const wording of ['Friday of Week 8', 'Week 8 Friday', 'Week 8 (Fri)']) {
+  for (const wording of ['Friday of Week 8', 'Week 8 Friday', 'Week 8 (Fri)', 'Week 8 (fri)']) {
     const news = [{ ou: 200111, id: 21, title: 'Quiz ' + wording, at: '2026-12-03' }];
     assert.deepEqual(C.findDatesInAnnouncements(news, null), [], wording);
     const [item] = C.findDatesInAnnouncements(news, '2026-10-19');
