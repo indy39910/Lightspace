@@ -129,12 +129,13 @@ const Core = (() => {
   // ---------- content ----------
   const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
   const pad = (n) => String(n).padStart(2, '0');
+  const weekDates = /(\d{1,2})\s+([A-Za-z]{3,9})\.?\s*(\d{4})?\s*(?:to|-|–|—)\s*(\d{1,2})\s+([A-Za-z]{3,9})\.?\s*(\d{4})?/i;
   /** Week number and date range from a module title, e.g. "Week 3: ... (2 Nov 2026 to 6 Nov 2026)" */
   const parseWeek = (title) => {
     const out = {};
     const w = /\bWeek[\s-]*(\d{1,2})\b/i.exec(title || '');
     if (w) out.week = Number(w[1]);
-    const r = /(\d{1,2})\s+([A-Za-z]{3,9})\.?\s*(\d{4})?\s*(?:to|-|–|—)\s*(\d{1,2})\s+([A-Za-z]{3,9})\.?\s*(\d{4})?/i.exec(title || '');
+    const r = weekDates.exec(title || '');
     if (r) {
       const m1 = MONTHS[r[2].slice(0, 3).toLowerCase()], m2 = MONTHS[r[5].slice(0, 3).toLowerCase()];
       if (m1 !== undefined && m2 !== undefined) {
@@ -207,9 +208,21 @@ const Core = (() => {
   const weekRange = (week1, n) => ({ start: addDays(week1, 7 * (n - 1)), end: addDays(week1, 7 * (n - 1) + 4) });
 
   const assessment = /\b(?:tests?|quiz(?:zes)?|icas?|practicals?|assess(?:ment|ed|ing)?s?|submissions?|due|deadlines?|submit|reports?|assignments?|labs?|presentations?)\b/i;
-  const singleDates = /\b(\d{1,2})(?:st|nd|rd|th)?\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b\.?(?:\s+((?:19|20|21)\d{2})\b(?!\s*(?:am|pm)\b))?/gi;
+  const monthName = 'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?';
+  const weekdayName = 'Mon(?:day)?|Tue(?:s(?:day)?)?|Wed(?:nesday)?|Thu(?:rs?(?:day)?)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?';
+  const dateNumber = '\\d{1,2}(?:st|nd|rd|th)?';
+  const writtenYear = '(?:\\s+((?:19|20|21)\\d{2})\\b(?!\\s*(?:am|pm|hrs)\\b))?';
+  const dayFirst = new RegExp('\\b(' + dateNumber + ')\\s+(' + monthName + ')\\b\\.?' + writtenYear, 'gi');
+  const monthFirst = new RegExp('\\b(' + monthName + ')\\b\\.?\\s+(' + dateNumber + ')\\b' + writtenYear, 'gi');
+  const weekdayDates = new RegExp([
+    '\\b(?<ofDay>' + weekdayName + ')\\s+of\\s+Week[\\s-]*(?<ofWeek>\\d{1,2})\\b',
+    '\\bWeek[\\s-]*(?<inWeek>\\d{1,2})\\s+(?:\\((?<inParen>' + weekdayName + ')\\)|(?<inDay>' + weekdayName + ')\\b)',
+    '\\b(?:on\\s+)?(?:(?<when>this|next|coming|last|previous)\\s+)?(?<day>' + weekdayName + ')\\b',
+  ].join('|'), 'gi');
+  const numericDates = /(?<![\w/.-])(\d{1,2})([/.-])(\d{1,2})(?:\2(\d{4}|\d{2}))?(?![\w/-]|\.\d|\s*(?:am|pm)\b)/gi;
   const localInstant = (day, time = '00:00') => day + 'T' + time + ':00+08:00';
-  const stripUrls = (text) => String(text || '').replace(/(?:https?:\/\/|www\.)\S+/gi, (url) => /[.!?]$/.test(url) ? url.slice(-1) : ' ');
+  const stripUrls = (text) => String(text || '').replace(/(?:\b[a-z][\w+.-]*:\/\/|\bwww\.|(?<![\w/])\/(?=[a-z/]))\S+/gi,
+    (url) => /[.!?]$/.test(url) ? url.slice(-1) : ' ');
   const asDay = (year, month, day) => {
     const key = [year, pad(month + 1), pad(day)].join('-');
     return Number.isFinite(Date.parse(key)) && addDays(key, 0) === key ? key : null;
@@ -217,53 +230,116 @@ const Core = (() => {
   function timesIn(text, dates) {
     const masked = [...dates].reverse().reduce((result, date) => result.slice(0, date.index) +
       ' '.repeat(date[0].length) + result.slice(date.index + date[0].length), text);
-    const pattern = /\b(\d{1,2})[:.](\d{2})\s*(am|pm)\b|\b(\d{1,2}):(\d{2})\b|\b([01]\d|2[0-3])([0-5]\d)\b/gi;
+    const pattern = /\b(?:(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)|(\d{1,2}):(\d{2})|([01]\d|2[0-3])([0-5]\d)(?:\s*hrs)?|(noon|midnight))\b/gi;
     return [...masked.matchAll(pattern)].flatMap((m) => {
-      const hour = Number(m[1] ?? m[4] ?? m[6]), minute = Number(m[2] ?? m[5] ?? m[7]);
+      if (m[8]) return [{ index: m.index, length: m[0].length, time: m[8].toLowerCase() === 'noon' ? '12:00' : '23:59' }];
+      const hour = Number(m[1] ?? m[4] ?? m[6]), minute = Number(m[2] ?? m[5] ?? m[7] ?? 0);
       if (hour > 23 || minute > 59 || (m[3] && (hour < 1 || hour > 12))) return [];
       const h = m[3] ? hour % 12 + (m[3].toLowerCase() === 'pm' ? 12 : 0) : hour;
-      return [{ index: m.index, time: pad(h) + ':' + pad(minute) }];
+      return [{ index: m.index, length: m[0].length, time: pad(h) + ':' + pad(minute) }];
     });
   }
   function announcementWeek(phrase, week1) {
     if (!week1) return [];
     const candidates = [...phrase.matchAll(/\bweeks?[\s-]*(\d{1,2})(?:\s*(?:to|[-–—])\s*(?:weeks?\s*)?(\d{1,2}))?\b/gi)]
-      .map((m) => ({ first: Number(m[1]), last: Number(m[2] || m[1]),
+      .map((m) => ({ first: Number(m[1]), last: Number(m[2] || m[1]), phrase: m[0],
         score: (m[2] ? 2 : 0) + (/\bfor\s*$/i.test(phrase.slice(0, m.index)) ? 1 : 0) }));
     const w = candidates.filter((c) => c.first > 0 && c.last >= c.first).sort((a, b) => b.score - a.score)[0];
-    return w ? [{ start: weekRange(week1, w.first).start, end: weekRange(week1, w.last).end }] : [];
+    return w ? [{ start: weekRange(week1, w.first).start, end: weekRange(week1, w.last).end, phrase: w.phrase }] : [];
+  }
+  function announcementDay(published, day, month, year) {
+    if (year) return asDay(year, month, day);
+    if (!published) return null;
+    const base = Number(published.slice(0, 4));
+    return [base - 1, base, base + 1].map((y) => asDay(y, month, day)).filter(Boolean)
+      .sort((a, b) => Math.abs(daysBetween(published, a)) - Math.abs(daysBetween(published, b)))[0];
+  }
+  function weekdayDate(m, published, week1) {
+    const { ofDay, ofWeek, inWeek, inParen, inDay, day, when } = m.groups;
+    const name = (ofDay || inParen || inDay || day).slice(0, 3).toLowerCase();
+    const dow = DOW.findIndex((short) => short.toLowerCase() === name);
+    const week = Number(ofWeek || inWeek);
+    if (ofWeek || inWeek) return week1 && week > 0 ? addDays(weekRange(week1, week).start, (dow + 6) % 7) : null;
+    if (!published) return null;
+    // “Next Friday” is in the following Mon–Sun week. Other weekdays occur on or after publication.
+    const qualifier = when?.toLowerCase();
+    if (qualifier === 'last' || qualifier === 'previous') return null;
+    if (qualifier === 'next') return addDays(weekStart(published), 7 + (dow + 6) % 7);
+    return addDays(published, (dow - new Date(published + 'T00:00:00Z').getUTCDay() + 7) % 7);
+  }
+  function numericAnnouncementDate(m, phrase, published) {
+    const [, d, separator, mm, y] = m;
+    const day = Number(d), month = Number(mm);
+    const before = phrase.slice(0, m.index), after = phrase.slice(m.index + m[0].length);
+    if (!day || day > 31 || !month || month > 12 || (!y && separator !== '/')) return null;
+    if (/\b(?:version|ver\.?|v)\s*$/i.test(before) || /^\s*(?:%|(?:marks?|points?|correct)\b)/i.test(after)) return null;
+    // Small yearless slash pairs can be scores or fractions. Treat them as dates only after a date cue.
+    if (!y && day <= 12 && !/\b(?:on|by|dated|scheduled for)\s*$/i.test(before)) return null;
+    const year = y && (y.length === 2 ? 2000 + Number(y) : Number(y));
+    return announcementDay(published, day, month - 1, year);
+  }
+  function matchedWords(phrase) {
+    const words = phrase.trim().replace(/\s+/g, ' ');
+    return words.length <= 60 ? words : words.slice(0, 61).replace(/\s*\S*$/, '').trimEnd();
+  }
+  function announcementDates(phrase, published, week1) {
+    const range = parseWeek(phrase);
+    if (range.start) return [{ start: range.start, end: range.end, phrase: weekDates.exec(phrase)[0] }];
+    const weekdays = [...phrase.matchAll(weekdayDates)];
+    const written = [...phrase.matchAll(dayFirst), ...phrase.matchAll(monthFirst)]
+      .sort((a, b) => a.index - b.index || b[0].length - a[0].length)
+      .filter((m, i, all) => !i || m.index >= all[i - 1].index + all[i - 1][0].length);
+    const calendarDates = [
+      ...written.map((m) => {
+        const [day, month] = /^\d/.test(m[0]) ? [m[1], m[2]] : [m[2], m[1]];
+        return { m, start: announcementDay(published, parseInt(day, 10), MONTHS[month.slice(0, 3).toLowerCase()], Number(m[3])) };
+      }),
+      ...[...phrase.matchAll(numericDates)].map((m) => ({ m, start: numericAnnouncementDate(m, phrase, published) })),
+    ];
+    const matches = [
+      ...calendarDates,
+      ...weekdays.filter((m) => !m.groups.ofWeek && !m.groups.inWeek
+        ? !calendarDates.some(({ m: date, start }) => start && date.index >= m.index + m[0].length &&
+          /^[\s,([]*$/.test(phrase.slice(m.index + m[0].length, date.index)))
+        : true).map((m) => ({ m, start: weekdayDate(m, published, week1) })),
+      ...[...phrase.matchAll(/\b(today|tonight|tomorrow)\b/gi)].map((m) => ({
+        m, start: published && addDays(published, Number(m[0].toLowerCase() === 'tomorrow')),
+      })),
+    ].sort((a, b) => a.m.index - b.m.index);
+    const exact = matches.filter(({ start }) => start);
+    if (exact.length || written.length || weekdays.length) {
+      const times = timesIn(phrase, matches.map(({ m }) => m));
+      return exact.map(({ m, start }) => {
+        const middle = m.index + m[0].length / 2;
+        const closest = times.reduce((best, t) => !best || Math.abs(t.index - middle) < Math.abs(best.index - middle) ? t : best, null);
+        const from = closest ? Math.min(m.index, closest.index) : m.index;
+        const to = Math.max(m.index + m[0].length, closest ? closest.index + closest.length : 0);
+        const crossesDate = exact.some(({ m: other }) => other !== m && other.index >= from && other.index < to);
+        const excerpt = phrase.slice(from, to);
+        return { start, end: start, ...(closest && { time: closest.time }), phrase: excerpt.length > 60 || crossesDate ? m[0] : excerpt };
+      });
+    }
+    const numbered = announcementWeek(phrase, week1);
+    if (numbered.length) return numbered;
+    const relative = /\b(this|next)\s+week\b/i.exec(phrase);
+    if (!published || !relative) return [];
+    const start = addDays(weekStart(published), relative[1].toLowerCase() === 'next' ? 7 : 0);
+    return [{ start, end: addDays(start, 4), approx: true, phrase: relative[0] }];
   }
   function findDatesInAnnouncements(news, week1, deadlines = []) {
     return news.flatMap((n) => {
       const published = Number.isFinite(Date.parse(n.at)) ? dayKey(n.at) : null;
-      const phrases = [stripUrls(n.title), ...stripUrls(n.text).split(/(?<=[.!?])\s+/)].filter((phrase) => assessment.test(phrase));
-      const ranges = phrases.flatMap((phrase) => {
-        const range = parseWeek(phrase);
-        if (range.start) return published && range.end < published ? [] : [{ start: range.start, end: range.end }];
-        const matches = [...phrase.matchAll(singleDates)];
-        if (!matches.length) return announcementWeek(phrase, week1).filter((item) => !published || item.end >= published);
-        const times = timesIn(phrase, matches);
-        return matches.flatMap((m) => {
-          const month = MONTHS[m[2].slice(0, 3).toLowerCase()], date = Number(m[1]);
-          const year = published && Number(published.slice(0, 4));
-          const years = m[3] ? [Number(m[3])] : year ? [year - 1, year, year + 1] : [];
-          const dates = years.map((y) => asDay(y, month, date)).filter(Boolean);
-          if (published) dates.sort((a, b) => Math.abs(daysBetween(published, a)) - Math.abs(daysBetween(published, b)));
-          const start = dates[0];
-          if (!start || (published && start < published)) return [];
-          const middle = m.index + m[0].length / 2;
-          const closest = times.reduce((best, t) => !best || Math.abs(t.index - middle) < Math.abs(best.index - middle) ? t : best, null);
-          return [{ start, end: start, ...(closest && { time: closest.time }) }];
-        });
-      });
+      const phrases = [stripUrls(n.title), ...stripUrls(n.text).split(/(?<=[.!?])(?<!\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.)\s+/i)];
+      const ranges = phrases.filter((phrase) => assessment.test(phrase)).flatMap((phrase) => announcementDates(phrase, published, week1));
       const distinct = new Map();
       for (const range of ranges) {
+        if (published && range.end < published) continue;
         const duplicate = deadlines.some((d) => Number(d.ou) === Number(n.ou) && intersectsDays(d, range.start, range.start) &&
           similarTitles(d.title, n.title));
         if (duplicate) continue;
         const previous = distinct.get(range.start);
         if (!previous || range.end > previous.end || (range.end === previous.end && range.time && !previous.time)) {
-          distinct.set(range.start, { ou: n.ou, title: n.title, ...range, sourceNewsId: n.id });
+          distinct.set(range.start, { ou: n.ou, title: n.title, ...range, phrase: matchedWords(range.phrase), sourceNewsId: n.id });
         }
       }
       return [...distinct.values()].slice(0, 3);

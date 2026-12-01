@@ -131,8 +131,9 @@ const CalendarView = (() => {
       ${suggestions.length ? `<section class="panel" aria-label="Found in announcements"><h2>Found in announcements</h2><p class="note">Dates inferred from announcements and the semester's teaching weeks.</p>
       ${suggestions.map((item, i) => {
         const added = additions.has(Core.calendarId(item)), info = decorate(item);
-        return `<div class="cal-suggestion">${dot(info)}<div><strong>${esc(item.title)}</strong><small>${esc(info.course)} · ${esc(itemTime(item))}</small>
-        <a href="#/course/${item.ou}/news/${esc(item.sourceNewsId)}">From: "${esc(item.title)}"</a></div><button class="btn${added ? ' done' : ''}" data-a="cal-add" data-k="${i}" aria-label="${added ? 'Added' : 'Add'} ${esc(item.title)}" aria-disabled="${added}">${added ? 'Added' : 'Add'}</button></div>`;
+        const timing = item.approx ? 'Week of ' + fmtDay(item.start) : itemTime(item);
+        return `<div class="cal-suggestion">${dot(info)}<div><strong>${esc(item.title)}</strong><small>${esc(info.course)} · ${esc(timing)}</small>
+        <a href="#/course/${item.ou}/news/${esc(item.sourceNewsId)}">From: "${esc(item.title)}"</a><small>Matched "${esc(item.phrase)}"</small></div><button class="btn${added ? ' done' : ''}" data-a="cal-add" data-k="${i}" aria-label="${added ? 'Added' : 'Add'} ${esc(item.title)}" aria-disabled="${added}">${added ? 'Added' : 'Add'}</button></div>`;
       }).join('')}</section>` : ''}
       <section class="panel" aria-label="Calendar courses"><h2 class="lbl">Courses</h2>${vm.visible.map((c) => `<label class="cal-filter"><input type="checkbox" data-a="cal-filter" data-k="${c.id}" aria-label="${esc(c.name)}" style="accent-color:${c.color}" ${filters.has(c.id) ? '' : 'checked'}><span>${esc(c.name)}</span><small>${items.filter((item) => item.ou === c.id && intersectsDays(item, from, until)).length} due</small></label>`).join('')}
       <div class="cal-key"><span><i class="cal-chip deadline"></i>Deadline from Brightspace</span><span><i class="cal-chip window"></i>Quiz window</span><span><i class="cal-chip announcement"></i>Added from an announcement</span></div></section>

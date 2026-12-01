@@ -49,7 +49,7 @@ const R = {
   '/d2l/api/le/1.100/200111/news/': [{ Id: 12, Title: 'Old note', StartDate: '2026-10-01T01:00:00Z', IsPublished: true, Body: { Text: 'old' }, Attachments: [] }],
   '/d2l/api/le/1.100/200112/news/': [{ Id: 13, Title: 'Sample Assessment (30 November 2026 to 4 December 2026)',
     StartDate: '2026-11-22T00:00:00Z', Body: { Text: 'Look at the practice prompts.' } },
-    { Id: 14, Title: 'Sample lab report due 30 Nov, 23:59', StartDate: '2026-11-23T00:00:00Z', Body: { Text: 'Upload your report.' } }],
+    { Id: 14, Title: 'Sample lab report due 30 Nov, 23:59', StartDate: '2026-11-23T00:00:00Z', Body: { Text: 'Upload your report. The lab demonstration is this Friday, 2pm. The lab rehearsal is this week.' } }],
   '/d2l/api/le/1.100/200111/updates/myUpdates': { UnreadAssignmentFeedback: 1 },
   '/d2l/api/le/1.100/200120/updates/myUpdates': { UnreadAssignmentFeedback: 2 },
   '/d2l/api/le/1.100/200120/grades/values/myGradeValues/': [

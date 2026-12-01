@@ -98,7 +98,8 @@ test('announcement assessments resolve the five documented date phrasings', () =
   ]);
   assert.deepEqual(C.findDatesInAnnouncements(news, undefined).map((d) => d.sourceNewsId), [3]);
   assert.equal(C.findDatesInAnnouncements([{ ...news[2], title: 'Week 2 quiz (30 November 2026 to 4 December 2026)' }], '2026-10-19')[0].start, '2026-11-30');
-  assert.deepEqual(C.findDatesInAnnouncements([{ ...news[0], title: 'The test is next week' }], '2026-10-19'), []);
+  assert.deepEqual(C.findDatesInAnnouncements([{ ...news[0], title: 'The test is next week', at: '2026-12-01' }], '2026-10-19'),
+    [{ ou: 7, title: 'The test is next week', start: '2026-12-07', end: '2026-12-11', approx: true, phrase: 'next week', sourceNewsId: 1 }]);
   assert.deepEqual(C.parseWeek('Test 31 Feb 2026 to 4 Mar 2026'), {});
 });
 
@@ -108,7 +109,7 @@ test('announcement single dates use Singapore days, local time and dated Brights
     ['Please submit by 11.59pm on 4th December.', '2026-11-20', '2026-12-04', '23:59'],
     ['Presentation on 7 Jan', '2026-12-15', '2027-01-07'],
     ['Slides for 16 Dec are uploaded', '2026-11-20'],
-    ['Quiz this Friday', '2026-11-20'],
+    ['Quiz this Friday', '2026-11-20', '2026-11-20'],
     ['Week 5 practice slides uploaded', '2026-11-20'],
     ['Assignment due 15 Nov', '2026-11-20'],
     ['Assignment details https://example.invalid/assignment/16-Dec', '2026-11-20'],
@@ -118,7 +119,9 @@ test('announcement single dates use Singapore days, local time and dated Brights
     const news = [{ ou: 2, id: 5, title, at }];
     const items = C.findDatesInAnnouncements(news, null);
     if (!day) { assert.deepEqual(items, [], title); continue; }
-    assert.deepEqual(items, [{ ou: 2, title, start: day, end: day, sourceNewsId: 5, ...(time && { time }) }], title);
+    const [{ phrase, ...item }] = items;
+    assert.ok(phrase && title.includes(phrase), title);
+    assert.deepEqual([item], [{ ou: 2, title, start: day, end: day, sourceNewsId: 5, ...(time && { time }) }], title);
   }
   const news = [{ ou: 2, id: 5, title: 'Lab report submission due 16 Dec 2026', at: '2026-11-20' }];
   assert.deepEqual(C.findDatesInAnnouncements(news, null, [{ ou: 2, title: 'Lab report', day: '2026-12-16' }]), []);
@@ -126,6 +129,60 @@ test('announcement single dates use Singapore days, local time and dated Brights
   const [item] = C.findDatesInAnnouncements(news, null);
   assert.match(C.calendarICS([{ ...item, time: '07:59' }]), /DTSTART:20261215T235900Z/);
   assert.match(C.calendarICS([item]), /DTSTART;VALUE=DATE:20261216/);
+});
+
+test('announcement weekdays and relative days use the Singapore publication date', () => {
+  const examples = [
+    ['Quiz this Friday, 2pm', '2026-12-04', '14:00', 'this Friday, 2pm'],
+    ['Quiz on Friday', '2026-12-04'],
+    ['Quiz coming Wednesday', '2026-12-09'],
+    ['Quiz next Friday', '2026-12-11'],
+    ['Quiz today at noon', '2026-12-03', '12:00', 'today at noon'],
+    ['Quiz tonight at 11.59 pm', '2026-12-03', '23:59'],
+    ['Quiz tomorrow at 2359hrs', '2026-12-04', '23:59'],
+    ['Test by midnight Friday', '2026-12-04', '23:59', 'midnight Friday'],
+    ['Test last Friday'],
+    ['Slides will be available on Friday'],
+  ];
+  const find = (title, at = '2026-12-02T16:00:00Z') => C.findDatesInAnnouncements([{ ou: 200111, id: 20, title, at }], null);
+  for (const [title, day, time, phrase] of examples) {
+    const [result] = find(title);
+    assert.equal(result?.start, day, title);
+    assert.equal(result?.time, time, title);
+    if (phrase) assert.equal(result.phrase, phrase);
+  }
+  assert.equal(find('Quiz Fri', '2026-12-30T01:00:00Z')[0].start, '2027-01-01');
+  assert.equal(find('Quiz Fri', '2026-12-05')[0].start, '2026-12-11');
+  const [week] = find('There is a quiz this week');
+  assert.deepEqual([week.start, week.end, week.approx, week.phrase], ['2026-11-30', '2026-12-04', true, 'this week']);
+  assert.deepEqual(find('There is a quiz this week', '2026-12-05'), []);
+});
+
+test('announcement weekdays tied to a teaching week require a known week and cannot be in the past', () => {
+  for (const wording of ['Friday of Week 8', 'Week 8 Friday', 'Week 8 (Fri)']) {
+    const news = [{ ou: 200111, id: 21, title: 'Quiz ' + wording, at: '2026-12-03' }];
+    assert.deepEqual(C.findDatesInAnnouncements(news, null), [], wording);
+    const [item] = C.findDatesInAnnouncements(news, '2026-10-19');
+    assert.deepEqual([item.start, item.end, item.phrase], ['2026-12-11', '2026-12-11', wording]);
+    assert.deepEqual(C.findDatesInAnnouncements([{ ...news[0], at: '2026-12-12' }], '2026-10-19'), []);
+  }
+});
+
+test('announcement numeric dates are day-first and reject scores, versions, and URLs', () => {
+  const find = (text) => C.findDatesInAnnouncements([{ ou: 200111, id: 22, title: 'Schedule', at: '2026-12-01', text }], null);
+  for (const date of ['16/12', '16/12/2026', '16-12-26', '16.12.2026', 'Dec 16', 'December 16th', 'Dec. 16']) {
+    const [item] = find('The assignment is due ' + date + ' at 2pm.');
+    assert.deepEqual([item.start, item.time, item.phrase], ['2026-12-16', '14:00', date + ' at 2pm']);
+  }
+  for (const text of [
+    'Quiz score 1/2', 'Quiz 30/40 marks', 'Quiz 4/10 marks', 'Test results 16/12 points',
+    'Assignment v1.2', 'Assignment version 16.12.2026', 'Assignment due 32/12', 'Assignment due 16/13',
+    'Assignment due 31/02/2027', 'Assignment due 16/12/2025', 'Assignment details at https://example.invalid/16/12/2026',
+    'Assignment details at /quiz/16/12/2026', 'Assignment on Friday, 20 November 2026',
+  ]) assert.deepEqual(find(text), [], text);
+  const [item] = find('The quiz starts this Friday after the introductory announcements and a short practice briefing at 2pm.');
+  assert.equal(item.phrase, 'this Friday');
+  assert.equal(item.time, '14:00');
 });
 
 test('ICS exports Singapore date ranges in UTC with escaped fields and stable UIDs', () => {

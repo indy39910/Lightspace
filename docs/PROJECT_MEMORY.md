@@ -54,6 +54,7 @@ A running log of decisions, findings and fixed bugs, so any agent can pick up wh
 
 - **2026-12-01 v0.4.2:** the logo stays black and white, as Indy chose: the sidebar wordmark is one colour (`--ink`) and `@icon` is the black mark. Don't recolour the lamp teal.
 - **2026-12-01 T14:** Releases publish only the Lightspace assets. File-based release notes prepend the generated notes for new releases. Satchel v0.3.2 and Lightspace share the same Brightspace origin and `satchel` IndexedDB store.
+- **2026-12-01 T15:** Announcement dates use the Singapore publication day. “Next Friday” means the Friday of the following Monday-start week. Approximate teaching-week ranges retain their Monday–Friday span until that span has passed. Ambiguous short slash pairs need a date cue. Calendar shows the matched wording.
 
 ## Findings (from a real student account, anonymised)
 - **API versions:** LE 1.100, LP 1.64.

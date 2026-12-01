@@ -350,6 +350,8 @@ async function run() {
     await page.getByRole('button', { name: /1 December.*Practice quiz/ }).click();
     await page.getByRole('region', { name: 'Selected day' }).getByText('Practice quiz').waitFor();
     const calendarSuggestions = page.getByRole('region', { name: 'Found in announcements' });
+    await calendarSuggestions.getByText('Matched "this Friday, 2pm"', { exact: true }).waitFor();
+    await calendarSuggestions.getByText(/Week of Mon 23 Nov/).waitFor();
     const rangeSuggestion = calendarSuggestions.locator('.cal-suggestion').filter({ hasText: 'Sample Assessment' });
     await rangeSuggestion.getByRole('button', { name: /^Add / }).click();
     await page.getByRole('button', { name: /^Added / }).waitFor();
