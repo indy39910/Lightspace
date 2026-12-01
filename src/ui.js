@@ -308,7 +308,7 @@ const UI = (() => {
   details.panel summary{cursor:pointer;min-height:40px;display:flex;align-items:center}
   .page a:not(.card,.due,.file,.search-result),.cal-event a,.cal-suggestion a,.course-inner .panel>a,.settings-course>a,.attachment-preview a{display:inline-flex;align-items:center;min-height:40px}
   .settings-course select{appearance:none;padding-right:28px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%235B616E'/%3E%3C/svg%3E") no-repeat right 8px center}
-  root[data-lightspace-dark]{
+  :root[data-lightspace-dark]{
     color-scheme:dark;
     --bg:#111418;--side:#171B20;--card:#1E242B;--line:#38424E;--line2:#2A333D;--ctl:#758394;
     --ink:#F2F4F6;--mute:#B1BCC8;--acc:#75D7C5;--acc-ink:#9BE8DA;--acc-soft:#203D3B;

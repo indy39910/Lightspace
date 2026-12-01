@@ -105,6 +105,19 @@ async function run() {
 
   try {
     await route('#/settings'); await heading('Settings');
+    const darkMode = page.getByRole('checkbox', { name: 'Dark mode', exact: true });
+    const colorScheme = () => page.locator('html').evaluate((root) => getComputedStyle(root).colorScheme);
+    assert.equal(await darkMode.isChecked(), false);
+    await darkMode.check();
+    assert.equal(await colorScheme(), 'dark');
+    await page.waitForFunction(async () => (await fixture.stored('pref:darkMode'))?.v === true);
+    await page.reload(); await heading('Settings');
+    assert.equal(await darkMode.isChecked(), true);
+    assert.equal(await colorScheme(), 'dark');
+    await darkMode.uncheck();
+    assert.equal(await darkMode.isChecked(), false);
+    assert.equal(await colorScheme(), 'normal');
+    await page.waitForFunction(async () => (await fixture.stored('pref:darkMode'))?.v === false);
     await page.getByRole('link', { name: 'Skip to content' }).press('Enter');
     await focused('main h1');
     assert.equal(await nav('#/settings').getAttribute('aria-current'), 'page');

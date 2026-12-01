@@ -9,11 +9,15 @@ const SettingsView = (() => {
     ['G then H', 'Go to Home'], ['G then C', 'Go to Calendar'], ['↑ ↓ ← →', 'Navigate the content tree, calendar or search results'],
     ['Enter', 'Open the selected result in Lightspace'], ['Ctrl + Enter', 'Open the selected result in Brightspace'], ['Esc', 'Close Search or menus']];
   let draft = null, showReset = false, saved = false, notice = '';
+  const setDarkMode = (enabled) => document.documentElement.toggleAttribute('data-lightspace-dark', enabled);
+  const loadAppearance = async () => setDarkMode((await Data.Prefs.get('darkMode', false)) === true);
 
   function render(vm, { syncing, synced, error, shortcuts }) {
     const rows = Object.keys(vm.allById).length;
     return `<div class="page settings-wrap">
       ${Kit.pageHead('Saved in this browser only', 'Settings')}
+      <section class="panel" aria-labelledby="settings-appearance"><h2 id="settings-appearance">Appearance</h2>
+        <label class="sync-option"><input type="checkbox" data-a="settings-dark-mode" ${document.documentElement.hasAttribute('data-lightspace-dark') ? 'checked' : ''}> Dark mode</label></section>
       <section class="panel" aria-labelledby="settings-you"><h2 id="settings-you">You</h2>
       <form class="settings-name" data-a="settings-name">
         <label for="preferred-name">What should Lightspace call you?</label>
@@ -57,6 +61,11 @@ const SettingsView = (() => {
   }
 
   async function onChange(el, refresh) {
+    if (el.dataset.a === 'settings-dark-mode') {
+      setDarkMode(el.checked);
+      await Data.Prefs.set('darkMode', el.checked);
+      return;
+    }
     if (el.dataset.a !== 'settings-frequency') return;
     await Data.Prefs.set('syncFrequency', el.value);
     Data.setPolicy(el.value);
@@ -80,6 +89,7 @@ const SettingsView = (() => {
       el.disabled = true;
       try {
         await Data.resetPreferences();
+        setDarkMode(false);
         Data.setPolicy('stale');
         handlers.reset();
         draft = null; saved = false; showReset = false;
@@ -101,7 +111,7 @@ const SettingsView = (() => {
     return true;
   }
 
-  return { title: 'Settings', render, onClick, onChange, onInput, onSubmit, onKey,
+  return { title: 'Settings', loadAppearance, render, onClick, onChange, onInput, onSubmit, onKey,
     leave: () => { showReset = false; saved = false; notice = ''; draft = null; } };
 })();
 
