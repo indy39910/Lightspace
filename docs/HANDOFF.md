@@ -76,5 +76,6 @@ Also explore **two alternatives** (for example a monoline outline closer to the 
 ## Known gaps (don't start these without asking)
 - Discussions (read-only list).
 - "Update my folder" across a whole semester.
-- Weekday-only dates in announcements ("this Friday").
+- "New" markers for grade comments.
 - An MCP or AI-assistant bridge: discussed (local stdio server reading a snapshot file), not scheduled.
+- UI style overhaul.

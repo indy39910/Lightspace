@@ -4,6 +4,7 @@ const CourseView = (() => {
   const st = { key: null, expanded: {}, sel: null, filter: '', chip: 'all', newsSel: null, dueFilter: 'all', dl: null, previewMarkup: null, focusIdx: 0 };
   let el = null, ctx = null, data = null, rendering = 0, gradeVisit = null, choosingFolder = false;
   const feedbackOpen = new Set();
+  const assignmentFeedbackOpen = new Set();
 
   // ---------- data for one course ----------
   async function load(course, vm, tab) {
@@ -21,7 +22,8 @@ const CourseView = (() => {
     const grades = tab === 'grades' ? (await gradeRead)?.value : (await Data.Cache.getRec(`grades:${ou}`))?.v;
     const seenGrades = (await Data.Prefs.get('seenGrades', {}))[ou];
     return { course, sem, grades, seenGrades, tree, bySelection, at: t ? t.at : null, news: n?.value?.slice().sort((a, b) => (b.at || '').localeCompare(a.at || '')) || [],
-      deadlines: dl, newIds, seenNews, done, week1: vm.week1, today: vm.today };
+      deadlines: dl, newIds, seenNews, done, week1: vm.week1, today: vm.today, seenFeedback: vm.seenFeedback,
+      feedbackCounts: vm.feedbackBy[ou] || { items: 0, more: 0 } };
   }
 
   // ---------- tree helpers ----------
@@ -59,8 +61,9 @@ const CourseView = (() => {
   function header(d) {
     const c = d.course, tab = ctx.route.tab;
     const tabs = [['content', 'Content', ''], ['news', 'Announcements', d.news.filter((n) => !d.seenNews.has(n.id)).length], ['due', 'Due', d.deadlines.filter((x) => x.day >= d.today && x.day <= Core.addDays(d.today, 14)).length]];
-    if (d.grades?.available) {
-      const count = newGradeIds(d).size;
+    const feedback = d.feedbackCounts.items + d.feedbackCounts.more;
+    if (d.grades?.available || feedback) {
+      const count = feedback || newGradeIds(d).size;
       tabs.push(['grades', 'Grades', count ? count + ' new' : '']);
     }
     return `<header class="ch">
@@ -70,7 +73,7 @@ const CourseView = (() => {
           <details class="course-download"><summary class="btn" id="course-download">Download… <span aria-hidden="true">▾</span></summary><div class="menu">
           <button data-a="c-zip-root">Download as ZIP</button>${Kit.canPickFolder() ? '<button data-a="c-folder-root">Save to folder…</button>' : ''}</div></details>
           <a class="btn ghost" href="${esc(Kit.safeHref(`/d2l/home/${c.id}`))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>
-      <nav class="tabs" aria-label="Course sections">${tabs.map(([k, l, n]) => `<a href="#/course/${c.id}/${k}" aria-current="${tab === k ? 'page' : 'false'}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="pill ${k === 'due' ? 'warn' : k === 'grades' ? 'ok' : ''}">${n}</span>` : ''}</a>`).join('')}</nav>
+      <nav class="tabs" aria-label="Course sections">${tabs.map(([k, l, n]) => `<a href="#/course/${c.id}/${k}" aria-current="${tab === k ? 'page' : 'false'}" class="${tab === k ? 'on' : ''}"${k === 'grades' && feedback ? ` aria-label="Grades · ${feedback} new"` : ''}>${l}${n ? `<span class="pill ${k === 'due' ? 'warn' : k === 'grades' ? 'ok' : ''}">${n}</span>` : ''}</a>`).join('')}</nav>
     </header>`;
   }
 
@@ -220,22 +223,33 @@ const CourseView = (() => {
 
   // ---------- due tab ----------
   const { doneKey } = Core;
-  function dueHTML(d) {
+  function dueHTML(d, earlierOpen) {
     const g = Core.groupDeadlines(d.deadlines, d.today, { horizon: 14 });
     const pastAll = d.deadlines.filter((x) => x.day < d.today).reverse();
+    let nextFeedbackId = 0;
     const row = (x) => {
       const when = x.role === 'window' ? `${Core.timeSGT(x.opensAt)}–${Core.timeSGT(x.at)}` : Core.timeSGT(x.at);
       const what = x.role === 'window' ? 'Quiz window' : x.role === 'opens' ? 'Opens' : x.role === 'closes' ? 'Closes' : x.kind === 'quiz' ? 'Quiz due' : 'Due';
-      const done = d.done.has(doneKey(x));
+      const key = doneKey(x), done = d.done.has(key);
       const status = x.kind === 'assignment' && x.statusKnown ? (x.submitted ? '<span class="chip ok">Submitted ✓</span>' : '<span class="chip warn">Not submitted</span>')
         : `<button class="btn sm${done ? ' done' : ''}" data-a="c-done" data-k="${esc(doneKey(x))}" aria-pressed="${done}" aria-label="${done ? 'Done' : 'Mark done'}: ${esc(x.title)}">${done ? 'Done ✓' : 'Mark done'}</button>`;
+      const hasFeedback = x.kind === 'assignment' && x.hasFeedback;
+      const open = hasFeedback && assignmentFeedbackOpen.has(key);
+      const id = hasFeedback ? `due-feedback-${++nextFeedbackId}` : '';
+      const feedback = hasFeedback ? `<button class="btn" data-a="c-feedback" data-k="${esc(key)}" data-id="${id}"
+        aria-label="Feedback for ${esc(x.title)}" aria-controls="${id}" aria-expanded="${open}">Feedback</button>` : '';
+      const detail = hasFeedback ? `<div class="feedback-detail" id="${id}"${open ? '' : ' hidden'}>
+        ${open && (x.feedbackHtml || x.feedbackText) ? `<div data-due-feedback="${esc(key)}"></div>` : '<p class="sub">No written feedback is available here.</p>'}</div>` : '';
       return `<div class="due-row"><div class="date"><span>${esc(Core.fmtDay(x.day).split(' ')[2])}</span><b class="h">${esc(Core.fmtDay(x.day).split(' ')[1])}</b></div>
-        <div style="min-width:0"><div class="tt">${esc(x.title)}</div><div class="sub">${esc(what)} · ${esc(when)} · ${esc(Core.relDays(d.today, x.day))}</div></div>
-        <div class="due-actions">${status}<a class="link" href="${esc(Kit.safeHref(x.href))}" target="_blank" rel="noopener" aria-label="Open ${esc(x.title)} in Brightspace">Open ${Kit.outGlyph}${Kit.blankNote}</a></div></div>`;
+        <div style="min-width:0"><div class="tt">${esc(x.title)}${hasFeedback && !d.seenFeedback.has(key) ? ' <span class="pill ok">New</span>' : ''}</div><div class="sub">${esc(what)} · ${esc(when)} · ${esc(Core.relDays(d.today, x.day))}</div>${feedback}</div>
+        <div class="due-actions">${status}<a class="link" href="${esc(Kit.safeHref(x.href))}" target="_blank" rel="noopener" aria-label="Open ${esc(x.title)} in Brightspace">Open ${Kit.outGlyph}${Kit.blankNote}</a></div>
+        ${detail}</div>`;
     };
     const block = (label, items, cls) => `<section class="due-group"><h2 class="lbl ${cls || ''}">${label} <span class="sub">· ${items.length}</span></h2>${items.length ? items.map(row).join('') : '<p class="empty">Nothing here.</p>'}</section>`;
     return `<div class="course-inner due-wrap"><div class="panel">${g.past.length ? block('Past due date · not submitted', g.past, 'bad') : ''}${block('This week', g.week, 'warn')}${g.soon.length || !g.later.length ? block('Next 14 days', g.soon) : ''}${g.later.length ? block('Later', g.later) : ''}</div>
-      ${pastAll.length ? `<details class="panel"><summary class="lbl">Earlier this semester · ${pastAll.length}</summary>${pastAll.map(row).join('')}</details>` : ''}
+      ${pastAll.length ? `<details class="panel" data-earlier${earlierOpen ? ' open' : ''}><summary class="lbl">Earlier this semester · ${pastAll.length}</summary>${pastAll.map(row).join('')}</details>` : ''}
+      ${d.feedbackCounts.more ? `<div class="panel"><a class="link" href="${esc(Kit.safeHref(d.course.homeUrl))}" target="_blank" rel="noopener">${d.feedbackCounts.more} more in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a>
+        <p class="note">Brightspace still counts feedback as unread until you open it there.</p></div>` : ''}
       <p class="note">Dates come from this course's assignment folders, quiz windows and calendar events. "Submitted" shows when Brightspace reports it; "Mark done" is a note for yourself, saved on this device.</p></div>`;
   }
 
@@ -327,7 +341,13 @@ const CourseView = (() => {
         }
       }
     } else {
-      ctx.preserveFocus(el, () => { el.innerHTML = header(d) + dueHTML(d); }); st.key = key;
+      const earlierOpen = st.key === key && el.querySelector('[data-earlier]')?.open;
+      ctx.preserveFocus(el, () => { el.innerHTML = header(d) + dueHTML(d, earlierOpen); }); st.key = key;
+      const byKey = new Map(d.deadlines.filter((item) => item.hasFeedback).map((item) => [doneKey(item), item]));
+      for (const box of el.querySelectorAll('[data-due-feedback]')) {
+        const item = byKey.get(box.dataset.dueFeedback);
+        if (item.feedbackHtml) Kit.sanitizeInto(box, item.feedbackHtml); else box.textContent = item.feedbackText;
+      }
     }
   }
 
@@ -433,6 +453,16 @@ const CourseView = (() => {
     }
     if (a === 'c-news') { ctx.navigate(`#/course/${ou}/news/${t.dataset.id}`); return true; }
     if (a === 'c-feedback') {
+      if (t.dataset.k) {
+        const key = t.dataset.k;
+        if (assignmentFeedbackOpen.has(key)) assignmentFeedbackOpen.delete(key);
+        else {
+          assignmentFeedbackOpen.add(key);
+          await ctx.markFeedbackSeen(key);
+        }
+        await ctx.refreshView();
+        return true;
+      }
       const key = `${ou}:${t.dataset.id}`;
       const open = !feedbackOpen.has(key);
       if (open) feedbackOpen.add(key); else feedbackOpen.delete(key);

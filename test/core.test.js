@@ -185,6 +185,22 @@ test('announcement numeric dates are day-first and reject scores, versions, and 
   assert.equal(item.time, '14:00');
 });
 
+test('feedback counts unseen assignment rows and subtracts all visible rows from Brightspace totals', () => {
+  const first = { ou: 200111, kind: 'assignment', title: 'Sample assignment', day: '2026-12-04', hasFeedback: true };
+  const second = { ...first, title: 'Sample project' };
+  const deadlines = [first, second, { ...first, ou: 200112 }, { ...first, ou: 200113, hasFeedback: false }, { ...first, ou: 200113, kind: 'quiz' }];
+  const seen = new Set([C.doneKey(first)]);
+  const updates = { 200111: { feedback: 4 }, 200113: { feedback: 2 }, 200114: { feedback: 0 } };
+  assert.deepEqual(C.feedbackCounts(deadlines, seen, updates), {
+    200111: { items: 1, more: 2 },
+    200112: { items: 1, more: 0 },
+    200113: { items: 0, more: 2 },
+    200114: { items: 0, more: 0 },
+  });
+  assert.deepEqual(C.feedbackCounts([first], seen, { 200111: { feedback: 0 } }), { 200111: { items: 0, more: 0 } });
+  assert.deepEqual(C.feedbackCounts(), {});
+});
+
 test('ICS exports Singapore date ranges in UTC with escaped fields and stable UIDs', () => {
   const item = { ou: 1, title: 'Test, part 1; bring a \\ ruler\nRoom A', start: '2026-11-30', end: '2026-12-04', sourceNewsId: 2 };
   const event = { ou: 2, title: 'Boundary', at: '2026-12-04T16:00:00Z', day: '2026-12-05' };

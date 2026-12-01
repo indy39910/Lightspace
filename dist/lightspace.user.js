@@ -368,6 +368,21 @@ const Core = (() => {
 
   const calendarId = (item) => [item.ou, item.title, item.start || item.opensAt || item.at, item.end || item.at, item.sourceNewsId ?? item.role].join('|');
   const doneKey = (item) => [item.ou, item.title, item.day].join('|');
+
+  function feedbackCounts(deadlines = [], seenFeedback = new Set(), updatesByCourse = {}) {
+    const counts = new Map(Object.entries(updatesByCourse).map(([ou, updates]) =>
+      [ou, { items: 0, more: Math.max(0, updates?.feedback || 0) }]));
+    for (const item of deadlines) {
+      if (item.kind !== 'assignment' || !item.hasFeedback) continue;
+      const ou = String(item.ou);
+      const count = counts.get(ou) || { items: 0, more: 0 };
+      if (!seenFeedback.has(doneKey(item))) count.items++;
+      // Brightspace's total can still include feedback already read in Lightspace.
+      count.more = Math.max(0, count.more - 1);
+      counts.set(ou, count);
+    }
+    return Object.fromEntries(counts);
+  }
   function sinceLastVisit(baseline, snapshot) {
     if (!baseline) return null;
     const last = typeof baseline.at === 'number' ? baseline.at : Date.parse(baseline.at);
@@ -607,7 +622,7 @@ const Core = (() => {
 
   return { TZ, dayKey, timeSGT, daysBetween, addDays, weekStart, intersectsDays, releasedGrades, fmtDay, relDays, titleCase, parseSemester, parseCourseName, courseColor,
     normalizeCourses, groupBySemester, currentSemester, parseWeek, extOf, normalizeToc, flatten, diffFiles, fileIndex, thisWeek,
-    semesterWeek1, weekNumber, weekRange, recentFiles, pairWindows, findDatesInAnnouncements, calendarId, calendarICS, doneKey, nextAssessments, sinceLastVisit,
+    semesterWeek1, weekNumber, weekRange, recentFiles, pairWindows, findDatesInAnnouncements, calendarId, calendarICS, doneKey, feedbackCounts, nextAssessments, sinceLastVisit,
     entityKind, deepLink, normalizeEvent, normalizeMyItem, normalizeFolder, mergeDeadlines, groupDeadlines, esc, stripHtml, decodeEntities, dropLeadingTitle, isWeekBased,
     rankSearch, highlightSearch, searchExcerpt };
 })();
@@ -1230,6 +1245,7 @@ const CourseView = (() => {
   const st = { key: null, expanded: {}, sel: null, filter: '', chip: 'all', newsSel: null, dueFilter: 'all', dl: null, previewMarkup: null, focusIdx: 0 };
   let el = null, ctx = null, data = null, rendering = 0, gradeVisit = null, choosingFolder = false;
   const feedbackOpen = new Set();
+  const assignmentFeedbackOpen = new Set();
 
   // ---------- data for one course ----------
   async function load(course, vm, tab) {
@@ -1247,7 +1263,8 @@ const CourseView = (() => {
     const grades = tab === 'grades' ? (await gradeRead)?.value : (await Data.Cache.getRec(`grades:${ou}`))?.v;
     const seenGrades = (await Data.Prefs.get('seenGrades', {}))[ou];
     return { course, sem, grades, seenGrades, tree, bySelection, at: t ? t.at : null, news: n?.value?.slice().sort((a, b) => (b.at || '').localeCompare(a.at || '')) || [],
-      deadlines: dl, newIds, seenNews, done, week1: vm.week1, today: vm.today };
+      deadlines: dl, newIds, seenNews, done, week1: vm.week1, today: vm.today, seenFeedback: vm.seenFeedback,
+      feedbackCounts: vm.feedbackBy[ou] || { items: 0, more: 0 } };
   }
 
   // ---------- tree helpers ----------
@@ -1285,8 +1302,9 @@ const CourseView = (() => {
   function header(d) {
     const c = d.course, tab = ctx.route.tab;
     const tabs = [['content', 'Content', ''], ['news', 'Announcements', d.news.filter((n) => !d.seenNews.has(n.id)).length], ['due', 'Due', d.deadlines.filter((x) => x.day >= d.today && x.day <= Core.addDays(d.today, 14)).length]];
-    if (d.grades?.available) {
-      const count = newGradeIds(d).size;
+    const feedback = d.feedbackCounts.items + d.feedbackCounts.more;
+    if (d.grades?.available || feedback) {
+      const count = feedback || newGradeIds(d).size;
       tabs.push(['grades', 'Grades', count ? count + ' new' : '']);
     }
     return `<header class="ch">
@@ -1296,7 +1314,7 @@ const CourseView = (() => {
           <details class="course-download"><summary class="btn" id="course-download">Download… <span aria-hidden="true">▾</span></summary><div class="menu">
           <button data-a="c-zip-root">Download as ZIP</button>${Kit.canPickFolder() ? '<button data-a="c-folder-root">Save to folder…</button>' : ''}</div></details>
           <a class="btn ghost" href="${esc(Kit.safeHref(`/d2l/home/${c.id}`))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>
-      <nav class="tabs" aria-label="Course sections">${tabs.map(([k, l, n]) => `<a href="#/course/${c.id}/${k}" aria-current="${tab === k ? 'page' : 'false'}" class="${tab === k ? 'on' : ''}">${l}${n ? `<span class="pill ${k === 'due' ? 'warn' : k === 'grades' ? 'ok' : ''}">${n}</span>` : ''}</a>`).join('')}</nav>
+      <nav class="tabs" aria-label="Course sections">${tabs.map(([k, l, n]) => `<a href="#/course/${c.id}/${k}" aria-current="${tab === k ? 'page' : 'false'}" class="${tab === k ? 'on' : ''}"${k === 'grades' && feedback ? ` aria-label="Grades · ${feedback} new"` : ''}>${l}${n ? `<span class="pill ${k === 'due' ? 'warn' : k === 'grades' ? 'ok' : ''}">${n}</span>` : ''}</a>`).join('')}</nav>
     </header>`;
   }
 
@@ -1446,22 +1464,33 @@ const CourseView = (() => {
 
   // ---------- due tab ----------
   const { doneKey } = Core;
-  function dueHTML(d) {
+  function dueHTML(d, earlierOpen) {
     const g = Core.groupDeadlines(d.deadlines, d.today, { horizon: 14 });
     const pastAll = d.deadlines.filter((x) => x.day < d.today).reverse();
+    let nextFeedbackId = 0;
     const row = (x) => {
       const when = x.role === 'window' ? `${Core.timeSGT(x.opensAt)}–${Core.timeSGT(x.at)}` : Core.timeSGT(x.at);
       const what = x.role === 'window' ? 'Quiz window' : x.role === 'opens' ? 'Opens' : x.role === 'closes' ? 'Closes' : x.kind === 'quiz' ? 'Quiz due' : 'Due';
-      const done = d.done.has(doneKey(x));
+      const key = doneKey(x), done = d.done.has(key);
       const status = x.kind === 'assignment' && x.statusKnown ? (x.submitted ? '<span class="chip ok">Submitted ✓</span>' : '<span class="chip warn">Not submitted</span>')
         : `<button class="btn sm${done ? ' done' : ''}" data-a="c-done" data-k="${esc(doneKey(x))}" aria-pressed="${done}" aria-label="${done ? 'Done' : 'Mark done'}: ${esc(x.title)}">${done ? 'Done ✓' : 'Mark done'}</button>`;
+      const hasFeedback = x.kind === 'assignment' && x.hasFeedback;
+      const open = hasFeedback && assignmentFeedbackOpen.has(key);
+      const id = hasFeedback ? `due-feedback-${++nextFeedbackId}` : '';
+      const feedback = hasFeedback ? `<button class="btn" data-a="c-feedback" data-k="${esc(key)}" data-id="${id}"
+        aria-label="Feedback for ${esc(x.title)}" aria-controls="${id}" aria-expanded="${open}">Feedback</button>` : '';
+      const detail = hasFeedback ? `<div class="feedback-detail" id="${id}"${open ? '' : ' hidden'}>
+        ${open && (x.feedbackHtml || x.feedbackText) ? `<div data-due-feedback="${esc(key)}"></div>` : '<p class="sub">No written feedback is available here.</p>'}</div>` : '';
       return `<div class="due-row"><div class="date"><span>${esc(Core.fmtDay(x.day).split(' ')[2])}</span><b class="h">${esc(Core.fmtDay(x.day).split(' ')[1])}</b></div>
-        <div style="min-width:0"><div class="tt">${esc(x.title)}</div><div class="sub">${esc(what)} · ${esc(when)} · ${esc(Core.relDays(d.today, x.day))}</div></div>
-        <div class="due-actions">${status}<a class="link" href="${esc(Kit.safeHref(x.href))}" target="_blank" rel="noopener" aria-label="Open ${esc(x.title)} in Brightspace">Open ${Kit.outGlyph}${Kit.blankNote}</a></div></div>`;
+        <div style="min-width:0"><div class="tt">${esc(x.title)}${hasFeedback && !d.seenFeedback.has(key) ? ' <span class="pill ok">New</span>' : ''}</div><div class="sub">${esc(what)} · ${esc(when)} · ${esc(Core.relDays(d.today, x.day))}</div>${feedback}</div>
+        <div class="due-actions">${status}<a class="link" href="${esc(Kit.safeHref(x.href))}" target="_blank" rel="noopener" aria-label="Open ${esc(x.title)} in Brightspace">Open ${Kit.outGlyph}${Kit.blankNote}</a></div>
+        ${detail}</div>`;
     };
     const block = (label, items, cls) => `<section class="due-group"><h2 class="lbl ${cls || ''}">${label} <span class="sub">· ${items.length}</span></h2>${items.length ? items.map(row).join('') : '<p class="empty">Nothing here.</p>'}</section>`;
     return `<div class="course-inner due-wrap"><div class="panel">${g.past.length ? block('Past due date · not submitted', g.past, 'bad') : ''}${block('This week', g.week, 'warn')}${g.soon.length || !g.later.length ? block('Next 14 days', g.soon) : ''}${g.later.length ? block('Later', g.later) : ''}</div>
-      ${pastAll.length ? `<details class="panel"><summary class="lbl">Earlier this semester · ${pastAll.length}</summary>${pastAll.map(row).join('')}</details>` : ''}
+      ${pastAll.length ? `<details class="panel" data-earlier${earlierOpen ? ' open' : ''}><summary class="lbl">Earlier this semester · ${pastAll.length}</summary>${pastAll.map(row).join('')}</details>` : ''}
+      ${d.feedbackCounts.more ? `<div class="panel"><a class="link" href="${esc(Kit.safeHref(d.course.homeUrl))}" target="_blank" rel="noopener">${d.feedbackCounts.more} more in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a>
+        <p class="note">Brightspace still counts feedback as unread until you open it there.</p></div>` : ''}
       <p class="note">Dates come from this course's assignment folders, quiz windows and calendar events. "Submitted" shows when Brightspace reports it; "Mark done" is a note for yourself, saved on this device.</p></div>`;
   }
 
@@ -1553,7 +1582,13 @@ const CourseView = (() => {
         }
       }
     } else {
-      ctx.preserveFocus(el, () => { el.innerHTML = header(d) + dueHTML(d); }); st.key = key;
+      const earlierOpen = st.key === key && el.querySelector('[data-earlier]')?.open;
+      ctx.preserveFocus(el, () => { el.innerHTML = header(d) + dueHTML(d, earlierOpen); }); st.key = key;
+      const byKey = new Map(d.deadlines.filter((item) => item.hasFeedback).map((item) => [doneKey(item), item]));
+      for (const box of el.querySelectorAll('[data-due-feedback]')) {
+        const item = byKey.get(box.dataset.dueFeedback);
+        if (item.feedbackHtml) Kit.sanitizeInto(box, item.feedbackHtml); else box.textContent = item.feedbackText;
+      }
     }
   }
 
@@ -1659,6 +1694,16 @@ const CourseView = (() => {
     }
     if (a === 'c-news') { ctx.navigate(`#/course/${ou}/news/${t.dataset.id}`); return true; }
     if (a === 'c-feedback') {
+      if (t.dataset.k) {
+        const key = t.dataset.k;
+        if (assignmentFeedbackOpen.has(key)) assignmentFeedbackOpen.delete(key);
+        else {
+          assignmentFeedbackOpen.add(key);
+          await ctx.markFeedbackSeen(key);
+        }
+        await ctx.refreshView();
+        return true;
+      }
       const key = `${ou}:${t.dataset.id}`;
       const open = !feedbackOpen.has(key);
       if (open) feedbackOpen.add(key); else feedbackOpen.delete(key);
@@ -2151,7 +2196,11 @@ const CoursesView = (() => {
   function courseCard(course, sem, vm) {
     const hidden = vm.hidden.has(course.id), pinned = vm.pinned.has(course.id);
     const upcoming = vm.deadlines?.find((d) => d.ou === course.id && d.day >= vm.today);
-    const info = [pinned ? 'Pinned' : '', hidden ? 'Hidden' : '', vm.unseenBy[course.id] ? vm.unseenBy[course.id] + (vm.unseenBy[course.id] === 1 ? ' new announcement' : ' new announcements') : ''].filter(Boolean);
+    const news = vm.unseenBy[course.id] || 0;
+    const { items = 0, more = 0 } = vm.feedbackBy[course.id] || {};
+    const feedback = items + more;
+    const info = [pinned && 'Pinned', hidden && 'Hidden', news && `${news} new announcement${news === 1 ? '' : 's'}`,
+      feedback && `${feedback} new feedback`].filter(Boolean);
     let status = '';
     if (upcoming) status = Core.fmtDay(upcoming.day) + ' · ' + upcoming.title;
     else if (course.end && Core.dayKey(course.end) < vm.today || sem.key !== 'other' && vm.curKey && sem.key < vm.curKey) status = 'Ended';
@@ -2681,6 +2730,7 @@ const UI = (() => {
   .due-wrap{display:flex;flex-direction:column;gap:14px}
   .due-group+.due-group{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
   .due-actions{display:grid;grid-template-columns:112px auto;align-items:center;justify-items:start;gap:8px}
+  .due-row>.feedback-detail{grid-column:2/-1}
   .due-row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:14px;align-items:center;min-height:60px;padding:8px 0;border-top:1px solid var(--line2)}
   .due-row:first-of-type{border-top:0}
   .date{text-align:center;line-height:1.1} .date span{display:block;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase} .date b{font-size:22px;font-weight:600}
@@ -2731,7 +2781,9 @@ const UI = (() => {
     const read = async (fn, ou) => { try { return (await fn(ou)).value; } catch (e) { if (e.status === 401) S.signedOut = true; return null; } };
     const trees = await Promise.all(ids.map((ou) => read(Data.toc, ou)));
     const newsL = await Promise.all(ids.map((ou) => read(Data.news, ou)));
-    let dl = null; try { dl = (await Data.deadlines(effective)).value?.filter((item) => byId[item.ou]) ?? null; } catch (e) { if (e.status === 401) S.signedOut = true; }
+    let semesterDeadlines = null;
+    try { semesterDeadlines = (await Data.deadlines(effective)).value; } catch (e) { if (e.status === 401) S.signedOut = true; }
+    const dl = semesterDeadlines?.filter((item) => byId[item.ou]) ?? null;
 
     const week1 = Core.semesterWeek1(trees.filter(Boolean));
     const isCurrent = effective.key === curKey;
@@ -2764,7 +2816,6 @@ const UI = (() => {
     });
 
     const unseenBy = {}; for (const n of allNews) if (!seen.has(n.id)) unseenBy[n.ou] = (unseenBy[n.ou] || 0) + 1;
-    const newBy = {}; for (const f of newFiles) newBy[f.course.id] = (newBy[f.course.id] || 0) + 1;
 
     const calendarAdds = await Data.Prefs.get('calendarAdds', {});
     const done = new Set(await Data.Prefs.get('doneItems', []));
@@ -2774,12 +2825,12 @@ const UI = (() => {
     const seenFeedback = new Set(await Data.Prefs.get('seenFeedback', []));
     const feedback = (dl || []).filter((item) => item.kind === 'assignment' && item.hasFeedback)
       .map((item) => ({ ...item, key: Core.doneKey(item), course: byId[item.ou] })).reverse();
-    const counts = await Promise.all(visible.map(async (course) => {
-      const saved = await Data.Cache.getRec('updates:' + course.id);
-      const visibleCount = feedback.filter((item) => item.course.id === course.id).length;
-      return { course, count: Math.max(0, (saved?.v?.feedback || 0) - visibleCount) };
-    }));
-    const moreFeedback = counts.filter(({ count }) => count > 0);
+    const feedbackCourses = route.view === 'courses' ? Object.values(allById) : effective.courses;
+    const otherDeadlines = route.view === 'courses' ? await Promise.all(sems.filter((sem) => sem.key !== effective.key)
+      .map(async (sem) => (await Data.Cache.getRec(Data.deadlineKey(sem)))?.v || [])) : [];
+    const updatesByCourse = Object.fromEntries(await Promise.all(feedbackCourses.map(async (course) =>
+      [course.id, (await Data.Cache.getRec('updates:' + course.id))?.v])));
+    const feedbackBy = Core.feedbackCounts([...(semesterDeadlines || []), ...otherDeadlines.flat()], seenFeedback, updatesByCourse);
     const gradePairs = route.view === 'home' ? await Promise.all(visible.map(async (course) => {
       const saved = await Data.Cache.getRec('grades:' + course.id);
       return saved?.v?.available ? [[course.id, saved.v.rows]] : [];
@@ -2788,9 +2839,9 @@ const UI = (() => {
     return { today, week, week1, isCurrent, sems, semesters, curKey, sem: effective, visible, byId, allById, pinned, hidden, overrides,
       first: displayName || me?.value?.first || '', brightspaceName: me?.value?.first || '', displayName, noCoursesSaved: !c.value,
       cards, deadlines: dl, groups: dl ? Core.groupDeadlines(dl, today) : null, allNews, calendarAdds, next, suggested,
-      feedback, moreFeedback, seenFeedback, cachedGrades, newFileCount: newFiles.length,
+      feedback, feedbackBy, seenFeedback, cachedGrades, newFileCount: newFiles.length,
       news: allNews.slice(0, 8), seen, newFiles: newFiles.sort((a, b) => (b.modified || '').localeCompare(a.modified || '')).slice(0, 8),
-      unseenBy, newBy, syncedAt: c.at, loading: trees.some((t) => !t) };
+      unseenBy, syncedAt: c.at, loading: trees.some((t) => !t) };
   }
 
   // ---------- sidebar ----------
@@ -2811,9 +2862,14 @@ const UI = (() => {
       }).join('')}</div>
       <div class="navl">
         <div class="lbl" style="padding:0 10px 6px">Courses · ${esc(s.short)}</div>
-        ${courses.map((c) => { const news = vm.unseenBy[c.id] || 0, files = vm.newBy[c.id] || 0;
-          const status = [news && `${news} new ${news === 1 ? 'announcement' : 'announcements'}`, files && `${files} new ${files === 1 ? 'file' : 'files'}`].filter(Boolean).join(', ');
-          return `<a class="crs hov${curOu === c.id ? ' on' : ''}" href="#/course/${c.id}" ${curOu === c.id ? 'aria-current="page"' : ''}><span class="dot" style="background:${c.color}" aria-hidden="true"></span><span class="t"><b>${esc(c.name)}</b><small>${esc(c.code)}</small></span>${status ? `<span class="badge" aria-hidden="true">${news + files}</span><span class="sr-only">${status}</span>` : ''}</a>`; }).join('')}
+        ${courses.map((c) => {
+          const news = vm.unseenBy[c.id] || 0, counts = vm.feedbackBy[c.id];
+          const feedback = counts ? counts.items + counts.more : 0;
+          const total = news + feedback;
+          const breakdown = [news && `${news} announcement${news === 1 ? '' : 's'}`, feedback && `${feedback} feedback`].filter(Boolean).join(', ');
+          const status = esc(`${total} new: ${breakdown}`);
+          return `<a class="crs hov${curOu === c.id ? ' on' : ''}" href="#/course/${c.id}" ${curOu === c.id ? 'aria-current="page"' : ''}><span class="dot" style="background:${c.color}" aria-hidden="true"></span><span class="t"><b>${esc(c.name)}</b><small>${esc(c.code)}</small></span>${total ? `<span class="badge" role="img" aria-label="${status}" title="${status}">${total}</span>` : ''}</a>`;
+        }).join('')}
       </div>
       <div class="foot">
         <div class="row"><span data-sync-text>${S.syncing ? 'Syncing…' : vm.syncedAt ? `Synced ${Kit.ago(vm.syncedAt)}` : ''}</span><button class="btn sm" data-a="refresh" aria-disabled="${!!S.syncing}">Refresh</button></div>
@@ -2875,7 +2931,8 @@ const UI = (() => {
   }
 
   function feedbackPanel(vm) {
-    if (!vm.feedback.length && !vm.moreFeedback.length) return '';
+    const moreFeedback = vm.visible.filter((course) => vm.feedbackBy[course.id]?.more > 0);
+    if (!vm.feedback.length && !moreFeedback.length) return '';
     const rows = vm.feedback.map((item, i) => {
       const open = S.open.has('feedback:' + item.key);
       const detail = item.feedbackHtml || item.feedbackText;
@@ -2887,9 +2944,9 @@ const UI = (() => {
         <div class="feedback-detail" id="feedback-detail-${i}" ${open ? '' : 'hidden'}>
         ${open && detail ? `<div data-feedback-body="${i}"></div>` : '<p class="sub">No written feedback is available here.</p>'}</div></div>`;
     }).join('');
-    const more = vm.moreFeedback.map(({ course, count }) => `<div class="feedback-item"><div class="feedback-row">
+    const more = moreFeedback.map((course) => `<div class="feedback-item"><div class="feedback-row">
       <span class="sub"><span class="dot" aria-hidden="true" style="background:${course.color}"></span>${esc(course.name)}</span>
-      <a class="link" href="${esc(Kit.safeHref(course.homeUrl))}" target="_blank" rel="noopener">${count} more in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>`).join('');
+      <a class="link" href="${esc(Kit.safeHref(course.homeUrl))}" target="_blank" rel="noopener">${vm.feedbackBy[course.id].more} more in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>`).join('');
     return `<section class="panel" aria-labelledby="feedback"><div class="ph"><h2 id="feedback">Feedback</h2></div>
       ${rows}${more}<p class="note">Brightspace still counts feedback as unread until you open it there.</p></section>`;
   }
@@ -2913,8 +2970,10 @@ const UI = (() => {
 
   function visitSummary(vm) {
     if (!lastVisit || dismissed) return '';
-    const feedbackCount = vm.feedback.filter((item) => !vm.seenFeedback.has(item.key)).length +
-      vm.moreFeedback.reduce((total, item) => total + item.count, 0);
+    const feedbackCount = vm.visible.reduce((total, course) => {
+      const { items = 0, more = 0 } = vm.feedbackBy[course.id] || {};
+      return total + items + more;
+    }, 0);
     const changes = Core.sinceLastVisit(lastVisit, {
       news: vm.allNews, newFileCount: vm.newFileCount, deadlines: vm.deadlines, grades: vm.cachedGrades, feedbackCount,
     });
@@ -3023,7 +3082,17 @@ const UI = (() => {
     }
   }
 
-  const ctx = { get route() { return S.route; }, navigate, refresh: () => later(), preserveFocus, announce };
+  let feedbackWrite = Promise.resolve();
+  function markFeedbackSeen(key) {
+    feedbackWrite = feedbackWrite.catch(() => {}).then(async () => {
+      const seen = new Set(await Data.Prefs.get('seenFeedback', []));
+      if (seen.has(key)) return;
+      seen.add(key);
+      await Data.Prefs.set('seenFeedback', [...seen]);
+    });
+    return feedbackWrite;
+  }
+  const ctx = { get route() { return S.route; }, navigate, refresh: () => later(), preserveFocus, announce, markFeedbackSeen, refreshView };
   async function render() {
     const vm = S.vm; if (!vm) return;
     const route = S.route, revision = ++renderRevision;
@@ -3187,10 +3256,9 @@ const UI = (() => {
       if (S.open.has(key)) S.open.delete(key);
       else {
         S.open.add(key);
-        S.vm.seenFeedback.add(item.key);
-        const seen = new Set(await Data.Prefs.get('seenFeedback', []));
-        seen.add(item.key);
-        await Data.Prefs.set('seenFeedback', [...seen]);
+        await markFeedbackSeen(item.key);
+        await refreshView();
+        return;
       }
       await render();
     }

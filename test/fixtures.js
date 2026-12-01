@@ -46,7 +46,7 @@ const R = {
   '/d2l/api/le/1.100/200120/news/': [{ Id: 11, Title: 'Sample practice test guide', StartDate: '2026-11-24T01:00:00Z', IsPublished: true, Body: { Html: '<p>Fixture reader notice</p><ul><li>Open the <b>laptop</b> worksheet</li></ul><p><a href="https://example.invalid/">Example reference</a><script>alert(1)</script><img onerror=alert(2)></p>' },
     Attachments: sampleAttachments.map((file) => ({ FileId: file.id, FileName: file.name,
       ...(file.binary ? { [file.id === 501 ? 'Size' : 'FileSize']: Buffer.from(file.binary, 'base64').length } : {}) })) }],
-  '/d2l/api/le/1.100/200111/news/': [{ Id: 12, Title: 'Old note', StartDate: '2026-10-01T01:00:00Z', IsPublished: true, Body: { Text: 'old' }, Attachments: [] }],
+  '/d2l/api/le/1.100/200111/news/': [{ Id: 12, Title: 'Sample course note', StartDate: '2026-11-28T01:00:00Z', IsPublished: true, Body: { Text: 'Sample reminder' }, Attachments: [] }],
   '/d2l/api/le/1.100/200112/news/': [{ Id: 13, Title: 'Sample Assessment (30 November 2026 to 4 December 2026)',
     StartDate: '2026-11-22T00:00:00Z', Body: { Text: 'Look at the practice prompts.' } },
     { Id: 14, Title: 'Sample lab report due 30 Nov, 23:59', StartDate: '2026-11-23T00:00:00Z', Body: { Text: 'Upload your report. The lab demonstration is this Friday, 2pm. The lab rehearsal is this week.' } }],

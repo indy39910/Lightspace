@@ -348,6 +348,21 @@ const Core = (() => {
 
   const calendarId = (item) => [item.ou, item.title, item.start || item.opensAt || item.at, item.end || item.at, item.sourceNewsId ?? item.role].join('|');
   const doneKey = (item) => [item.ou, item.title, item.day].join('|');
+
+  function feedbackCounts(deadlines = [], seenFeedback = new Set(), updatesByCourse = {}) {
+    const counts = new Map(Object.entries(updatesByCourse).map(([ou, updates]) =>
+      [ou, { items: 0, more: Math.max(0, updates?.feedback || 0) }]));
+    for (const item of deadlines) {
+      if (item.kind !== 'assignment' || !item.hasFeedback) continue;
+      const ou = String(item.ou);
+      const count = counts.get(ou) || { items: 0, more: 0 };
+      if (!seenFeedback.has(doneKey(item))) count.items++;
+      // Brightspace's total can still include feedback already read in Lightspace.
+      count.more = Math.max(0, count.more - 1);
+      counts.set(ou, count);
+    }
+    return Object.fromEntries(counts);
+  }
   function sinceLastVisit(baseline, snapshot) {
     if (!baseline) return null;
     const last = typeof baseline.at === 'number' ? baseline.at : Date.parse(baseline.at);
@@ -587,7 +602,7 @@ const Core = (() => {
 
   return { TZ, dayKey, timeSGT, daysBetween, addDays, weekStart, intersectsDays, releasedGrades, fmtDay, relDays, titleCase, parseSemester, parseCourseName, courseColor,
     normalizeCourses, groupBySemester, currentSemester, parseWeek, extOf, normalizeToc, flatten, diffFiles, fileIndex, thisWeek,
-    semesterWeek1, weekNumber, weekRange, recentFiles, pairWindows, findDatesInAnnouncements, calendarId, calendarICS, doneKey, nextAssessments, sinceLastVisit,
+    semesterWeek1, weekNumber, weekRange, recentFiles, pairWindows, findDatesInAnnouncements, calendarId, calendarICS, doneKey, feedbackCounts, nextAssessments, sinceLastVisit,
     entityKind, deepLink, normalizeEvent, normalizeMyItem, normalizeFolder, mergeDeadlines, groupDeadlines, esc, stripHtml, decodeEntities, dropLeadingTitle, isWeekBased,
     rankSearch, highlightSearch, searchExcerpt };
 })();

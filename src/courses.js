@@ -26,7 +26,11 @@ const CoursesView = (() => {
   function courseCard(course, sem, vm) {
     const hidden = vm.hidden.has(course.id), pinned = vm.pinned.has(course.id);
     const upcoming = vm.deadlines?.find((d) => d.ou === course.id && d.day >= vm.today);
-    const info = [pinned ? 'Pinned' : '', hidden ? 'Hidden' : '', vm.unseenBy[course.id] ? vm.unseenBy[course.id] + (vm.unseenBy[course.id] === 1 ? ' new announcement' : ' new announcements') : ''].filter(Boolean);
+    const news = vm.unseenBy[course.id] || 0;
+    const { items = 0, more = 0 } = vm.feedbackBy[course.id] || {};
+    const feedback = items + more;
+    const info = [pinned && 'Pinned', hidden && 'Hidden', news && `${news} new announcement${news === 1 ? '' : 's'}`,
+      feedback && `${feedback} new feedback`].filter(Boolean);
     let status = '';
     if (upcoming) status = Core.fmtDay(upcoming.day) + ' · ' + upcoming.title;
     else if (course.end && Core.dayKey(course.end) < vm.today || sem.key !== 'other' && vm.curKey && sem.key < vm.curKey) status = 'Ended';
