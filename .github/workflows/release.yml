@@ -25,11 +25,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # satchel.* are copies for installs from before the rename (their update URLs still ask for those names)
-          cp dist/lightspace.user.js dist/satchel.user.js && cp dist/lightspace.meta.js dist/satchel.meta.js
-          files="dist/lightspace.user.js dist/lightspace.meta.js dist/satchel.user.js dist/satchel.meta.js"
+          files=(dist/lightspace.user.js dist/lightspace.meta.js)
+          notes="docs/release-notes/$GITHUB_REF_NAME.md"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" $files --clobber   # release made on GitHub's website: attach the build
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber   # release made on GitHub's website: attach the build
           else
-            gh release create "$GITHUB_REF_NAME" $files --title "$GITHUB_REF_NAME" --generate-notes
+            options=(--title "$GITHUB_REF_NAME" --generate-notes)
+            if [[ -f "$notes" ]]; then options+=(--notes-file "$notes"); fi
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" "${options[@]}"
           fi

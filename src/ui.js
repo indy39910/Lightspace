@@ -301,6 +301,7 @@ const UI = (() => {
   .due-wrap{display:flex;flex-direction:column;gap:14px}
   .due-group+.due-group{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
   .due-actions{display:grid;grid-template-columns:112px auto;align-items:center;justify-items:start;gap:8px}
+  .due-row>.feedback-detail{grid-column:2/-1}
   .due-row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:14px;align-items:center;min-height:60px;padding:8px 0;border-top:1px solid var(--line2)}
   .due-row:first-of-type{border-top:0}
   .date{text-align:center;line-height:1.1} .date span{display:block;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase} .date b{font-size:22px;font-weight:600}
@@ -351,7 +352,9 @@ const UI = (() => {
     const read = async (fn, ou) => { try { return (await fn(ou)).value; } catch (e) { if (e.status === 401) S.signedOut = true; return null; } };
     const trees = await Promise.all(ids.map((ou) => read(Data.toc, ou)));
     const newsL = await Promise.all(ids.map((ou) => read(Data.news, ou)));
-    let dl = null; try { dl = (await Data.deadlines(effective)).value?.filter((item) => byId[item.ou]) ?? null; } catch (e) { if (e.status === 401) S.signedOut = true; }
+    let semesterDeadlines = null;
+    try { semesterDeadlines = (await Data.deadlines(effective)).value; } catch (e) { if (e.status === 401) S.signedOut = true; }
+    const dl = semesterDeadlines?.filter((item) => byId[item.ou]) ?? null;
 
     const week1 = Core.semesterWeek1(trees.filter(Boolean));
     const isCurrent = effective.key === curKey;
@@ -384,7 +387,6 @@ const UI = (() => {
     });
 
     const unseenBy = {}; for (const n of allNews) if (!seen.has(n.id)) unseenBy[n.ou] = (unseenBy[n.ou] || 0) + 1;
-    const newBy = {}; for (const f of newFiles) newBy[f.course.id] = (newBy[f.course.id] || 0) + 1;
 
     const calendarAdds = await Data.Prefs.get('calendarAdds', {});
     const done = new Set(await Data.Prefs.get('doneItems', []));
@@ -394,12 +396,12 @@ const UI = (() => {
     const seenFeedback = new Set(await Data.Prefs.get('seenFeedback', []));
     const feedback = (dl || []).filter((item) => item.kind === 'assignment' && item.hasFeedback)
       .map((item) => ({ ...item, key: Core.doneKey(item), course: byId[item.ou] })).reverse();
-    const counts = await Promise.all(visible.map(async (course) => {
-      const saved = await Data.Cache.getRec('updates:' + course.id);
-      const visibleCount = feedback.filter((item) => item.course.id === course.id).length;
-      return { course, count: Math.max(0, (saved?.v?.feedback || 0) - visibleCount) };
-    }));
-    const moreFeedback = counts.filter(({ count }) => count > 0);
+    const feedbackCourses = route.view === 'courses' ? Object.values(allById) : effective.courses;
+    const otherDeadlines = route.view === 'courses' ? await Promise.all(sems.filter((sem) => sem.key !== effective.key)
+      .map(async (sem) => (await Data.Cache.getRec(Data.deadlineKey(sem)))?.v || [])) : [];
+    const updatesByCourse = Object.fromEntries(await Promise.all(feedbackCourses.map(async (course) =>
+      [course.id, (await Data.Cache.getRec('updates:' + course.id))?.v])));
+    const feedbackBy = Core.feedbackCounts([...(semesterDeadlines || []), ...otherDeadlines.flat()], seenFeedback, updatesByCourse);
     const gradePairs = route.view === 'home' ? await Promise.all(visible.map(async (course) => {
       const saved = await Data.Cache.getRec('grades:' + course.id);
       return saved?.v?.available ? [[course.id, saved.v.rows]] : [];
@@ -408,9 +410,9 @@ const UI = (() => {
     return { today, week, week1, isCurrent, sems, semesters, curKey, sem: effective, visible, byId, allById, pinned, hidden, overrides,
       first: displayName || me?.value?.first || '', brightspaceName: me?.value?.first || '', displayName, noCoursesSaved: !c.value,
       cards, deadlines: dl, groups: dl ? Core.groupDeadlines(dl, today) : null, allNews, calendarAdds, next, suggested,
-      feedback, moreFeedback, seenFeedback, cachedGrades, newFileCount: newFiles.length,
+      feedback, feedbackBy, seenFeedback, cachedGrades, newFileCount: newFiles.length,
       news: allNews.slice(0, 8), seen, newFiles: newFiles.sort((a, b) => (b.modified || '').localeCompare(a.modified || '')).slice(0, 8),
-      unseenBy, newBy, syncedAt: c.at, loading: trees.some((t) => !t) };
+      unseenBy, syncedAt: c.at, loading: trees.some((t) => !t) };
   }
 
   // ---------- sidebar ----------
@@ -431,9 +433,14 @@ const UI = (() => {
       }).join('')}</div>
       <div class="navl">
         <div class="lbl" style="padding:0 10px 6px">Courses · ${esc(s.short)}</div>
-        ${courses.map((c) => { const news = vm.unseenBy[c.id] || 0, files = vm.newBy[c.id] || 0;
-          const status = [news && `${news} new ${news === 1 ? 'announcement' : 'announcements'}`, files && `${files} new ${files === 1 ? 'file' : 'files'}`].filter(Boolean).join(', ');
-          return `<a class="crs hov${curOu === c.id ? ' on' : ''}" href="#/course/${c.id}" ${curOu === c.id ? 'aria-current="page"' : ''}><span class="dot" style="background:${c.color}" aria-hidden="true"></span><span class="t"><b>${esc(c.name)}</b><small>${esc(c.code)}</small></span>${status ? `<span class="badge" aria-hidden="true">${news + files}</span><span class="sr-only">${status}</span>` : ''}</a>`; }).join('')}
+        ${courses.map((c) => {
+          const news = vm.unseenBy[c.id] || 0, counts = vm.feedbackBy[c.id];
+          const feedback = counts ? counts.items + counts.more : 0;
+          const total = news + feedback;
+          const breakdown = [news && `${news} announcement${news === 1 ? '' : 's'}`, feedback && `${feedback} feedback`].filter(Boolean).join(', ');
+          const status = esc(`${total} new: ${breakdown}`);
+          return `<a class="crs hov${curOu === c.id ? ' on' : ''}" href="#/course/${c.id}" ${curOu === c.id ? 'aria-current="page"' : ''}><span class="dot" style="background:${c.color}" aria-hidden="true"></span><span class="t"><b>${esc(c.name)}</b><small>${esc(c.code)}</small></span>${total ? `<span class="badge" role="img" aria-label="${status}" title="${status}">${total}</span>` : ''}</a>`;
+        }).join('')}
       </div>
       <div class="foot">
         <div class="row"><span data-sync-text>${S.syncing ? 'Syncing…' : vm.syncedAt ? `Synced ${Kit.ago(vm.syncedAt)}` : ''}</span><button class="btn sm" data-a="refresh" aria-disabled="${!!S.syncing}">Refresh</button></div>
@@ -495,7 +502,8 @@ const UI = (() => {
   }
 
   function feedbackPanel(vm) {
-    if (!vm.feedback.length && !vm.moreFeedback.length) return '';
+    const moreFeedback = vm.visible.filter((course) => vm.feedbackBy[course.id]?.more > 0);
+    if (!vm.feedback.length && !moreFeedback.length) return '';
     const rows = vm.feedback.map((item, i) => {
       const open = S.open.has('feedback:' + item.key);
       const detail = item.feedbackHtml || item.feedbackText;
@@ -507,9 +515,9 @@ const UI = (() => {
         <div class="feedback-detail" id="feedback-detail-${i}" ${open ? '' : 'hidden'}>
         ${open && detail ? `<div data-feedback-body="${i}"></div>` : '<p class="sub">No written feedback is available here.</p>'}</div></div>`;
     }).join('');
-    const more = vm.moreFeedback.map(({ course, count }) => `<div class="feedback-item"><div class="feedback-row">
+    const more = moreFeedback.map((course) => `<div class="feedback-item"><div class="feedback-row">
       <span class="sub"><span class="dot" aria-hidden="true" style="background:${course.color}"></span>${esc(course.name)}</span>
-      <a class="link" href="${esc(Kit.safeHref(course.homeUrl))}" target="_blank" rel="noopener">${count} more in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>`).join('');
+      <a class="link" href="${esc(Kit.safeHref(course.homeUrl))}" target="_blank" rel="noopener">${vm.feedbackBy[course.id].more} more in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>`).join('');
     return `<section class="panel" aria-labelledby="feedback"><div class="ph"><h2 id="feedback">Feedback</h2></div>
       ${rows}${more}<p class="note">Brightspace still counts feedback as unread until you open it there.</p></section>`;
   }
@@ -533,8 +541,10 @@ const UI = (() => {
 
   function visitSummary(vm) {
     if (!lastVisit || dismissed) return '';
-    const feedbackCount = vm.feedback.filter((item) => !vm.seenFeedback.has(item.key)).length +
-      vm.moreFeedback.reduce((total, item) => total + item.count, 0);
+    const feedbackCount = vm.visible.reduce((total, course) => {
+      const { items = 0, more = 0 } = vm.feedbackBy[course.id] || {};
+      return total + items + more;
+    }, 0);
     const changes = Core.sinceLastVisit(lastVisit, {
       news: vm.allNews, newFileCount: vm.newFileCount, deadlines: vm.deadlines, grades: vm.cachedGrades, feedbackCount,
     });
@@ -643,7 +653,17 @@ const UI = (() => {
     }
   }
 
-  const ctx = { get route() { return S.route; }, navigate, refresh: () => later(), preserveFocus, announce };
+  let feedbackWrite = Promise.resolve();
+  function markFeedbackSeen(key) {
+    feedbackWrite = feedbackWrite.catch(() => {}).then(async () => {
+      const seen = new Set(await Data.Prefs.get('seenFeedback', []));
+      if (seen.has(key)) return;
+      seen.add(key);
+      await Data.Prefs.set('seenFeedback', [...seen]);
+    });
+    return feedbackWrite;
+  }
+  const ctx = { get route() { return S.route; }, navigate, refresh: () => later(), preserveFocus, announce, markFeedbackSeen, refreshView };
   async function render() {
     const vm = S.vm; if (!vm) return;
     const route = S.route, revision = ++renderRevision;
@@ -807,10 +827,9 @@ const UI = (() => {
       if (S.open.has(key)) S.open.delete(key);
       else {
         S.open.add(key);
-        S.vm.seenFeedback.add(item.key);
-        const seen = new Set(await Data.Prefs.get('seenFeedback', []));
-        seen.add(item.key);
-        await Data.Prefs.set('seenFeedback', [...seen]);
+        await markFeedbackSeen(item.key);
+        await refreshView();
+        return;
       }
       await render();
     }
