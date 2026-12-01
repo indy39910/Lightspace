@@ -43,6 +43,9 @@ Screenshots use made-up test data.
 
 The first visit reads each course in the current semester once (about 5 seconds). Tampermonkey checks this repo's releases for updates.
 
+**Coming from Satchel?** If Tampermonkey still lists Satchel, install Lightspace using step 3, then delete Satchel in Tampermonkey's dashboard.
+Your saved data carries over in the same browser profile on the same Brightspace site.
+
 ### Troubleshooting
 - **Nothing happens (no "Open Lightspace" button):** turn on **Allow user scripts** (step 2), then reload the page.
 - **The install link downloads a file:** in the Tampermonkey dashboard, use **Utilities → Import from URL** and paste the link from step 3.
