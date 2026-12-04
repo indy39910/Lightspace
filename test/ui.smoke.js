@@ -135,6 +135,16 @@ async function run() {
     await heading('Good afternoon, Alex');
     assert.equal(await nav('#/').getAttribute('aria-current'), 'page');
     await checkView('home');
+    const outlook = page.getByRole('link', { name: 'Outlook (opens in a new tab)', exact: true });
+    const outlookUrl = 'https://www.outlook.com/mail/?realm=mymail.nyp.edu.sg';
+    const outlookTabReady = page.waitForEvent('popup');
+    await outlook.click();
+    const outlookTab = await outlookTabReady;
+    await outlookTab.waitForURL(outlookUrl);
+    assert.equal(await outlookTab.evaluate(() => window.opener), null);
+    assert.equal(hash(), '#/');
+    await outlookTab.close();
+    assert.deepEqual(external.splice(0), [outlookUrl]);
     await page.keyboard.press('g'); await page.keyboard.press('c'); await heading('November 2026');
     for (const tag of ['input', 'div']) {
       await page.evaluate((name) => {
