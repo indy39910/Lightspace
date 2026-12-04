@@ -136,7 +136,7 @@ async function run() {
     assert.equal(await nav('#/').getAttribute('aria-current'), 'page');
     await checkView('home');
     const outlook = page.getByRole('link', { name: 'Outlook (opens in a new tab)', exact: true });
-    const outlookUrl = 'https://mynypportal.nyp.edu.sg/en/dashboard/eserv-url/my-outlook-email.html';
+    const outlookUrl = 'https://www.outlook.com/mail/?realm=mymail.nyp.edu.sg';
     const outlookTabReady = page.waitForEvent('popup');
     await outlook.click();
     const outlookTab = await outlookTabReady;

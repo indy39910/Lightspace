@@ -57,7 +57,7 @@ A running log of decisions, findings and fixed bugs, so any agent can pick up wh
 - **2026-12-01 T15:** Announcement dates use the Singapore publication day. “Next Friday” means the Friday of the following Monday-start week. Approximate teaching-week ranges retain their Monday–Friday span until that span has passed. Ambiguous short slash pairs need a date cue. Calendar shows the matched wording.
 - **2026-12-01 T16:** All feedback badges count unseen local assignment feedback and any additional unread items reported by Brightspace. Home and Due share the existing local seen state. Grade comments have no new marker.
 - **2026-12-02 Dark mode:** Settings → Appearance saves the theme per browser. Light is the default, and resetting preferences restores it.
-- **2026-12-04 Outlook shortcut:** Home opens the official NYP Student Portal email shortcut in a new tab from the existing page header. The generic Microsoft 365 mailbox URL led to NYP's signed-out screen in student testing.
+- **2026-12-04 Outlook shortcut:** Home opens Outlook's mail URL with `realm=mymail.nyp.edu.sg` in a new tab, matching the destination of the NYP Student Portal shortcut's Outlook redirect. The generic Microsoft 365 mailbox URL led to NYP's signed-out screen in student testing.
 
 ## Findings (from a real student account, anonymised)
 - **API versions:** LE 1.100, LP 1.64.
