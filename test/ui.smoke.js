@@ -97,7 +97,41 @@ async function run() {
       <div class="form-group"><input id="date-time" type="hidden">04-Dec-2026 09:00 - 10:00</div>
       <div class="form-group"><input id="purpose"></div><input id="start-time" readonly><input id="end-time" readonly>
       <button id="submit-booking" onclick="window.confirmClicked = true">Confirm Booking</button>` : '';
-    return route.fulfill({ contentType: 'text/html', body: `<!doctype html><body>${review}<script>${portalScript}
+    const form = `
+      <select id="facility-type"><option value=""></option><option value="CILS|MSP">MakerSpaceNYP</option></select>
+      <select id="facility-code"><option value=""></option></select>
+      <input id="date-select"><input id="time-from"><input id="time-to">
+      <button id="check">Check Availability</button>
+      <div id="tbl-facility-tbody"></div>
+      <input type="hidden" id="bookingselected"><button id="book-facility">Book</button>
+      <script>
+        const byId = (id) => document.getElementById(id);
+        const value = (id) => byId(id).value;
+        const send = (url, fields) => fetch(url, { method: 'POST', body: new URLSearchParams(fields) });
+        byId('facility-type').onchange = () => {
+          if (value('facility-type') === 'CILS|MSP') setTimeout(() => {
+            byId('facility-code').append(new Option('3D Printer', 'P.220-2'));
+          }, 30);
+        };
+        byId('check').onclick = async () => {
+          const response = await send('/ifrs/bookfacility', { actMode: 'checkavailability',
+            selType: value('facility-type'), selFac: value('facility-code'), selDate: value('date-select'),
+            selTimeFrom: value('time-from'), selTimeTo: value('time-to') });
+          const grid = await response.json();
+          byId('tbl-facility-tbody').replaceChildren(...Object.values(grid.tr).flat().map((slot) => {
+            const radio = document.createElement('input');
+            radio.type = 'radio'; radio.name = 'slots'; radio.className = 'court-item'; radio.value = slot.td2;
+            radio.disabled = slot.confirmed === 'Y';
+            radio.onchange = () => { byId('bookingselected').value = radio.value; };
+            return radio;
+          }));
+        };
+        byId('book-facility').onclick = async () => {
+          const response = await send('/ifrs/bookingconfirmation', { actMode: 'bookingconfirm', selFacility: value('bookingselected') });
+          if (response.ok) location.assign('/ifrs/bookingconfirmation');
+        };
+      </script>`;
+    return route.fulfill({ contentType: 'text/html', body: `<!doctype html><body>${review || form}<script>${portalScript}
       if (document.getElementById('purpose')) {
         history.replaceState(null, '', location.pathname);
         window.opener = null;
@@ -220,7 +254,7 @@ async function run() {
     await printerEnd.selectOption('1100');
     await betaPanel.getByRole('button', { name: 'Review on NYP' }).click();
     await betaPanel.getByText('The NYP review page is opening. Check the purpose and preferred time before you confirm.').waitFor();
-    await printerTab.getByText('Lightspace filled in the purpose and preferred time.', { exact: false }).waitFor();
+    await printerTab.getByText('Lightspace filled in the purpose and the full preferred time range for one booking.', { exact: false }).waitFor();
     assert.equal(await printerTab.locator('#purpose').inputValue(), '-');
     assert.equal(await printerTab.locator('#start-time').inputValue(), '0900');
     assert.equal(await printerTab.locator('#end-time').inputValue(), '1100');
@@ -230,6 +264,9 @@ async function run() {
       ['/ifrs/bookfacility', 'checkavailability', '', '', undefined],
       ['/ifrs/bookfacility', 'checkavailability', '0900', '1100', undefined],
       ['/ifrs/bookingconfirmation', 'bookingconfirm', undefined, undefined, 'P.220-2|TEST_PRINTER|0900-1000'],
+    ]);
+    assert.deepEqual(printerRequests.slice(0, 2).map(({ form }) => [form.selType, form.selFac, form.selDate]), [
+      ['CILS|MSP', 'P.220-2', '04-Dec-2026'], ['CILS|MSP', 'P.220-2', '04-Dec-2026'],
     ]);
     await printerTab.close();
     await page.keyboard.press('g'); await page.keyboard.press('c'); await heading('November 2026');

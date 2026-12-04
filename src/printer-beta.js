@@ -20,16 +20,13 @@ const PrinterBeta = (() => {
     return date > today || (date === today && time > Core.timeSGT(now).replace(':', ''));
   };
 
-  function slotsFrom(payload) {
-    if (payload?.displayType !== 'VSF' || !payload.tr || typeof payload.tr !== 'object') {
-      throw new Error('NYP did not return a printer grid for this date.');
-    }
-    return Object.values(payload.tr).flatMap((row) => Array.isArray(row) ? row.flatMap((cell) => {
-      const [site, printer, range] = String(cell?.td2 || '').split('|');
+  function slotsFrom(radios) {
+    return radios.flatMap((radio) => {
+      const [site, printer, range] = radio.value.split('|');
       const [start, end] = (range || '').split('-');
-      if (site !== facility || printer !== cell.subFacCode || !printerPattern.test(printer) || !validRange(start, end)) return [];
-      return [{ printer, start, end, available: cell.confirmed === 'N' && cell.toDisp === 'Y' }];
-    }) : []).sort((a, b) => a.start.localeCompare(b.start));
+      if (site !== facility || !printerPattern.test(printer) || !validRange(start, end)) return [];
+      return [{ printer, start, end, available: !radio.matches(':disabled') }];
+    }).sort((a, b) => a.start.localeCompare(b.start));
   }
 
   function covered(slots, printer, start, end) {
@@ -46,27 +43,54 @@ const PrinterBeta = (() => {
 
   const post = (target, origin, token, kind, data = {}) =>
     target.postMessage({ channel, token, kind, ...data }, origin);
-  const postNyp = (path, body) => fetch(path, {
-    method: 'POST', body, headers: { 'X-Requested-With': 'XMLHttpRequest' },
-    redirect: 'error', signal: AbortSignal.timeout(12000),
-  });
   const afterPageLoad = (callback) => {
     const run = () => setTimeout(callback, 0);
     if (document.readyState === 'complete') run();
     else window.addEventListener('load', run, { once: true });
   };
 
+  const portalField = (id) => document.getElementById(id);
+  const slotControls = () => [...document.querySelectorAll('#tbl-facility-tbody input.court-item[type=radio][value]')];
+  const hasOption = (field, value) => Array.from(field?.options || []).some((option) => option.value === value);
+
+  function setField(field, value) {
+    field.value = value;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  async function waitFor(read, message, timeout = 12000) {
+    const deadline = Date.now() + timeout;
+    do {
+      const result = read();
+      if (result) return result;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } while (Date.now() < deadline);
+    throw new Error(message);
+  }
+
   async function availability(date, start = '', end = '') {
-    const body = new URLSearchParams({ selType: type, selFac: facility, selResource: '', selDate: nypDate(date),
-      selTimeFrom: start, selTimeTo: end, actMode: 'checkavailability' });
-    const response = await postNyp(bookingPath, body);
-    if (!response.ok) throw new Error('NYP rejected the availability check. Check your NYP sign-in.');
-    const raw = await response.text();
-    let payload;
-    try { payload = JSON.parse(raw); } catch {
-      throw new Error('NYP did not return booking data. Check your NYP sign-in.');
+    const kind = await waitFor(() => hasOption(portalField('facility-type'), type) && portalField('facility-type'),
+      'MakerSpaceNYP is missing from the NYP form. Check that you are signed in.');
+    if (kind.value !== type) setField(kind, type);
+    const selection = await waitFor(() => hasOption(portalField('facility-code'), facility) && portalField('facility-code'),
+      'NYP did not load its 3D printer option.');
+    if (selection.value !== facility) setField(selection, facility);
+    for (const [id, value] of [['date-select', nypDate(date)], ['time-from', start], ['time-to', end]]) {
+      const field = portalField(id);
+      if (!field) throw new Error('NYP’s date or preferred time field is missing.');
+      setField(field, value);
+      if (field.value !== value) throw new Error('NYP did not accept the selected date or preferred time.');
     }
-    return slotsFrom(payload);
+    const check = [...document.querySelectorAll('button')].find((button) =>
+      button.textContent.trim() === 'Check Availability' && !button.matches(':disabled'));
+    if (!check) throw new Error('NYP’s Check Availability button is missing.');
+    const previous = new Set(slotControls());
+    check.click();
+    return waitFor(() => {
+      const radios = slotControls();
+      return radios.length && radios.every((radio) => !previous.has(radio)) && radios;
+    }, 'NYP did not load a new printer grid. Check the booking tab for a message.');
   }
 
   function prefill(booking) {
@@ -75,9 +99,11 @@ const PrinterBeta = (() => {
     if (!matchesReview(booking)) {
       throw new Error('NYP’s review page shows a different printer or time. Check it before confirming.');
     }
-    fields[0].value = booking.purpose;
-    fields[1].value = booking.start;
-    fields[2].value = booking.end;
+    [booking.purpose, booking.start, booking.end].forEach((value, index) => setField(fields[index], value));
+    if (fields[0].value !== booking.purpose ||
+        fields[1].value.replace(':', '') !== booking.start || fields[2].value.replace(':', '') !== booking.end) {
+      throw new Error('NYP changed one of the prefilled values. Check the purpose and both preferred times before confirming.');
+    }
   }
 
   function matchesReview(booking) {
@@ -115,7 +141,7 @@ const PrinterBeta = (() => {
     try {
       prefill(draft);
       localStorage.removeItem(reviewKey);
-      reviewNotice('Lightspace filled in the purpose and preferred time. Review the fields before you confirm.');
+      reviewNotice('Lightspace filled in the purpose and the full preferred time range for one booking. Review the fields before you confirm.');
     } catch (error) {
       reviewNotice(error.message);
     }
@@ -139,7 +165,8 @@ const PrinterBeta = (() => {
           typeof data.purpose !== 'string' || !data.purpose.trim() || data.purpose.length > 200)) return;
       busy = true;
       try {
-        const slots = await availability(data.date, data.start, data.end);
+        const radios = await availability(data.date, data.start, data.end);
+        const slots = slotsFrom(radios);
         if (!preparing) {
           post(parent, parentOrigin, token, 'slots', { slots });
           return;
@@ -148,15 +175,19 @@ const PrinterBeta = (() => {
           throw new Error('This printer is no longer available for the full range. Check availability again.');
         }
         const first = slots.find((slot) => slot.printer === data.printer && slot.start === data.start && slot.available);
-        // This is the NYP grid's first Book action. It prepares the review page.
-        const body = new URLSearchParams({ selFacility: [facility, data.printer, first.start + '-' + first.end].join('|'),
-          bookWithAircon: 'N', bookWithLighting: 'N', actMode: 'bookingconfirm' });
-        const response = await postNyp(reviewPath, body);
-        if (!response.ok) throw new Error('NYP could not prepare the booking for review.');
+        // One starting slot advances to one confirmation form for the entire preferred range.
+        const slotKey = [facility, data.printer, first.start + '-' + first.end].join('|');
+        const radio = radios.find((input) => input.value === slotKey && !input.matches(':disabled'));
+        if (!radio) throw new Error('NYP did not offer the selected starting slot.');
+        radio.click();
+        await waitFor(() => portalField('bookingselected')?.value === slotKey,
+          'NYP did not select the requested printer and start time.', 5000);
+        const book = portalField('book-facility');
+        if (!book || book.matches(':disabled')) throw new Error('NYP’s Book button is unavailable.');
         const { date, printer, start, end, purpose } = data;
         localStorage.setItem(reviewKey, JSON.stringify({ token, date, printer, start, end, purpose, expires: Date.now() + reviewLifetime }));
+        book.click();
         post(parent, parentOrigin, token, 'review-opening');
-        location.assign(reviewPath + location.hash);
       } catch (error) {
         post(parent, parentOrigin, token, 'error', { message: error instanceof TypeError ?
           'Could not contact the NYP booking page. Check your sign-in and try again.' : error.message });

@@ -1,6 +1,6 @@
 // Concatenate src/ into dist/lightspace.user.js (+ .meta.js, the header Tampermonkey checks for updates)
 const fs = require('fs');
-const pkg = { version: '0.5.4' };
+const pkg = { version: '0.5.5' };
 const REPO = 'https://github.com/indy39910/lightspace';
 const icon = 'data:image/svg+xml;base64,' + Buffer.from(fs.readFileSync('docs/brand/lightspace-mark.svg', 'utf8')
   .replace(/<title>[\s\S]*?<\/title>\s*/, '')).toString('base64');
@@ -17,7 +17,7 @@ const header = `// ==UserScript==
 // @updateURL    ${REPO}/releases/latest/download/lightspace.meta.js
 // @downloadURL  ${REPO}/releases/latest/download/lightspace.user.js
 // @match        https://nyplms.polite.edu.sg/d2l/*
-// @match        https://studapps.nyp.edu.sg/ifrs/bookfacility
+// @match        https://studapps.nyp.edu.sg/ifrs/bookfacility*
 // @match        https://studapps.nyp.edu.sg/ifrs/bookingconfirmation*
 // @grant        none
 // @run-at       document-start
