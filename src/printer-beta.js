@@ -5,6 +5,7 @@ const PrinterBeta = (() => {
   const bookingPath = '/ifrs/bookfacility', reviewPath = '/ifrs/bookingconfirmation';
   const facility = 'P.220-2', type = 'CILS|MSP';
   const channel = 'lightspace-printer';
+  const reviewKey = 'lightspace:printer-review', reviewLifetime = 90000;
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const datePattern = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
   const timePattern = /^(?:[01]\d|2[0-3])[0-5]\d$/;
@@ -49,6 +50,11 @@ const PrinterBeta = (() => {
     method: 'POST', body, headers: { 'X-Requested-With': 'XMLHttpRequest' },
     redirect: 'error', signal: AbortSignal.timeout(12000),
   });
+  const afterPageLoad = (callback) => {
+    const run = () => setTimeout(callback, 0);
+    if (document.readyState === 'complete') run();
+    else window.addEventListener('load', run, { once: true });
+  };
 
   async function availability(date, start = '', end = '') {
     const body = new URLSearchParams({ selType: type, selFac: facility, selResource: '', selDate: nypDate(date),
@@ -66,11 +72,7 @@ const PrinterBeta = (() => {
   function prefill(booking) {
     const fields = ['purpose', 'start-time', 'end-time'].map((id) => document.getElementById(id));
     if (!fields.every(Boolean)) throw new Error('The NYP confirmation fields could not be found.');
-    const summary = (id) => document.getElementById(id)?.closest('.form-group')?.innerText || '';
-    if (!summary('facility-code').includes(facility) ||
-        !summary('subfacility-code').split(/\s+/).includes(booking.printer) ||
-        !summary('date-time').includes(nypDate(booking.date)) ||
-        !summary('date-time').includes(booking.start)) {
+    if (!matchesReview(booking)) {
       throw new Error('NYP’s review page shows a different printer or time. Check it before confirming.');
     }
     fields[0].value = booking.purpose;
@@ -78,26 +80,65 @@ const PrinterBeta = (() => {
     fields[2].value = booking.end;
   }
 
+  function matchesReview(booking) {
+    const summary = (id) => document.getElementById(id)?.closest('.form-group')?.innerText?.replace(/\s+/g, ' ') || '';
+    const time = summary('date-time').toLowerCase().split(nypDate(booking.date).toLowerCase())[1]?.trim();
+    return summary('facility-code').includes(facility) &&
+      summary('subfacility-code').split(/\s+/).includes(booking.printer) &&
+      time?.match(/^\d{2}:?\d{2}(?!\d)/)?.[0].replace(':', '') === booking.start;
+  }
+
+  function reviewNotice(message) {
+    const note = document.createElement('p');
+    note.className = 'alert alert-info';
+    note.setAttribute('role', 'status');
+    note.textContent = message;
+    const fields = document.getElementById('purpose')?.closest('.form-group');
+    if (fields) fields.before(note);
+    else document.querySelector('main, h1')?.after(note);
+  }
+
+  function restoreReview(token) {
+    let draft;
+    try { draft = JSON.parse(localStorage.getItem(reviewKey)); } catch { /* Storage may be unavailable. */ }
+    if (!draft || !Number.isFinite(draft.expires) || draft.expires <= Date.now() ||
+        typeof draft.date !== 'string' || !datePattern.test(draft.date) ||
+        typeof draft.printer !== 'string' || !printerPattern.test(draft.printer) ||
+        typeof draft.start !== 'string' || typeof draft.end !== 'string' || !validRange(draft.start, draft.end) ||
+        typeof draft.purpose !== 'string' || !draft.purpose.trim() || draft.purpose.length > 200) {
+      if (draft) localStorage.removeItem(reviewKey);
+      if (token) reviewNotice('Lightspace’s booking draft expired. Enter the purpose and preferred time here, or start again from Lightspace.');
+      return;
+    }
+    if (token && token !== draft.token) return;
+    if (!token && !matchesReview(draft)) return;
+    try {
+      prefill(draft);
+      localStorage.removeItem(reviewKey);
+      reviewNotice('Lightspace filled in the purpose and preferred time. Review the fields before you confirm.');
+    } catch (error) {
+      reviewNotice(error.message);
+    }
+  }
+
   function startPortal(parentOrigin = brightspaceOrigin) {
     const token = /^#lightspace-printer=([0-9a-f-]{36})$/.exec(location.hash)?.[1];
+    if (location.pathname.replace(/\/$/, '') === reviewPath) {
+      afterPageLoad(() => restoreReview(token));
+      return;
+    }
     const parent = window.opener;
     if (!token || !parent) return;
-    const review = location.pathname === reviewPath;
     let busy = false;
     window.addEventListener('message', async ({ origin, source, data }) => {
       if (origin !== parentOrigin || source !== parent || data?.channel !== channel || data.token !== token ||
           !datePattern.test(data.date) || busy) return;
-      const preparing = data.kind === 'prepare' || data.kind === 'prefill';
+      if (!['availability', 'prepare'].includes(data.kind)) return;
+      const preparing = data.kind === 'prepare';
       if (preparing && (!printerPattern.test(data.printer) || !validRange(data.start, data.end) ||
           typeof data.purpose !== 'string' || !data.purpose.trim() || data.purpose.length > 200)) return;
-      if (review ? data.kind !== 'prefill' : !['availability', 'prepare'].includes(data.kind)) return;
       busy = true;
       try {
-        if (review) {
-          prefill(data);
-          post(parent, parentOrigin, token, 'reviewed');
-          return;
-        }
         const slots = await availability(data.date, data.start, data.end);
         if (!preparing) {
           post(parent, parentOrigin, token, 'slots', { slots });
@@ -112,15 +153,16 @@ const PrinterBeta = (() => {
           bookWithAircon: 'N', bookWithLighting: 'N', actMode: 'bookingconfirm' });
         const response = await postNyp(reviewPath, body);
         if (!response.ok) throw new Error('NYP could not prepare the booking for review.');
+        const { date, printer, start, end, purpose } = data;
+        localStorage.setItem(reviewKey, JSON.stringify({ token, date, printer, start, end, purpose, expires: Date.now() + reviewLifetime }));
+        post(parent, parentOrigin, token, 'review-opening');
         location.assign(reviewPath + location.hash);
       } catch (error) {
         post(parent, parentOrigin, token, 'error', { message: error instanceof TypeError ?
           'Could not contact the NYP booking page. Check your sign-in and try again.' : error.message });
       } finally { busy = false; }
     });
-    const ready = () => post(parent, parentOrigin, token, 'ready', { review });
-    if (document.readyState !== 'complete') window.addEventListener('load', ready, { once: true });
-    else ready();
+    afterPageLoad(() => post(parent, parentOrigin, token, 'ready'));
   }
 
   let panel, popup, token, pending, connected, timer;
@@ -227,9 +269,8 @@ const PrinterBeta = (() => {
   function receive({ origin, source, data }) {
     if (origin !== nypOrigin || source !== popup || data?.channel !== channel || data.token !== token || !pending) return;
     if (data.kind === 'ready') {
-      connected = !data.review;
-      if (data.review && pending.kind !== 'prepare') return;
-      post(popup, nypOrigin, token, data.review ? 'prefill' : pending.kind, {
+      connected = true;
+      post(popup, nypOrigin, token, pending.kind, {
         date: pending.date, printer: pending.printer, start: pending.start, end: pending.end, purpose: pending.purpose,
       });
     } else if (data.kind === 'slots' && pending.kind === 'availability') {
@@ -238,8 +279,9 @@ const PrinterBeta = (() => {
       const printers = [...new Set(slots.map((slot) => slot.printer))].sort();
       setOptions(field('printer'), printers, (printer) => printer);
       finish(slots.length ? 'Choose a printer and an available range.' : 'NYP returned no printer slots for this date.');
-    } else if (data.kind === 'reviewed' && pending.kind === 'prepare') {
-      finish('Review the details and click Confirm Booking in the NYP tab.');
+    } else if (data.kind === 'review-opening' && pending.kind === 'prepare') {
+      connected = false;
+      finish('The NYP review page is opening. Check the purpose and preferred time before you confirm.');
     } else if (data.kind === 'error') {
       finish(data.message || 'NYP could not complete this step.');
     }

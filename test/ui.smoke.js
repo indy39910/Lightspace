@@ -94,10 +94,14 @@ async function run() {
     const review = pathname.endsWith('/bookingconfirmation') ? `
       <div class="form-group"><input id="facility-code" type="hidden">P.220-2 - 3D Printer</div>
       <div class="form-group"><input id="subfacility-code" type="hidden">TEST_PRINTER - example printer</div>
-      <div class="form-group"><input id="date-time" type="hidden">04-Dec-2026 0900 - 1000</div>
-      <input id="purpose"><input id="start-time" readonly><input id="end-time" readonly>
+      <div class="form-group"><input id="date-time" type="hidden">04-Dec-2026 09:00 - 10:00</div>
+      <div class="form-group"><input id="purpose"></div><input id="start-time" readonly><input id="end-time" readonly>
       <button id="submit-booking" onclick="window.confirmClicked = true">Confirm Booking</button>` : '';
     return route.fulfill({ contentType: 'text/html', body: `<!doctype html><body>${review}<script>${portalScript}
+      if (document.getElementById('purpose')) {
+        history.replaceState(null, '', location.pathname);
+        window.opener = null;
+      }
       PrinterBeta.startPortal('https://lightspace.test');</script></body>` });
   });
   const page = await context.newPage();
@@ -215,10 +219,12 @@ async function run() {
     assert.deepEqual(await printerEnd.locator('option').allTextContents(), ['10:00', '11:00']);
     await printerEnd.selectOption('1100');
     await betaPanel.getByRole('button', { name: 'Review on NYP' }).click();
-    await betaPanel.getByText('Review the details and click Confirm Booking in the NYP tab.').waitFor();
+    await betaPanel.getByText('The NYP review page is opening. Check the purpose and preferred time before you confirm.').waitFor();
+    await printerTab.getByText('Lightspace filled in the purpose and preferred time.', { exact: false }).waitFor();
     assert.equal(await printerTab.locator('#purpose').inputValue(), '-');
     assert.equal(await printerTab.locator('#start-time').inputValue(), '0900');
     assert.equal(await printerTab.locator('#end-time').inputValue(), '1100');
+    assert.deepEqual(await printerTab.evaluate(() => [window.opener, location.hash, localStorage.getItem('lightspace:printer-review')]), [null, '', null]);
     assert.equal(await printerTab.evaluate(() => window.confirmClicked), undefined);
     assert.deepEqual(printerRequests.map(({ pathname, form }) => [pathname, form.actMode, form.selTimeFrom, form.selTimeTo, form.selFacility]), [
       ['/ifrs/bookfacility', 'checkavailability', '', '', undefined],

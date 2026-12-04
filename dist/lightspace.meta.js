@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Lightspace — a lighter Brightspace
 // @namespace    https://github.com/indy39910
-// @version      0.5.3
+// @version      0.5.4
 // @description  A faster, cleaner front-end for NYP Brightspace, built on its own API. Unofficial and read-only. Open it at /d2l/home?lightspace
 // @author       indy39910
 // @license      MIT
@@ -12,7 +12,7 @@
 // @downloadURL  https://github.com/indy39910/lightspace/releases/latest/download/lightspace.user.js
 // @match        https://nyplms.polite.edu.sg/d2l/*
 // @match        https://studapps.nyp.edu.sg/ifrs/bookfacility
-// @match        https://studapps.nyp.edu.sg/ifrs/bookingconfirmation
+// @match        https://studapps.nyp.edu.sg/ifrs/bookingconfirmation*
 // @grant        none
 // @run-at       document-start
 // @noframes
