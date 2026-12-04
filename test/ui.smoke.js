@@ -243,12 +243,21 @@ async function run() {
     await betaMaster.check();
     await page.waitForFunction(async () => (await fixture.stored('pref:betaFeatures'))?.v === true);
     await nav('#/').click(); await betaPanel.waitFor();
+    const printerPurpose = betaPanel.getByLabel('Purpose', { exact: true });
+    assert.equal(await printerPurpose.isVisible(), true);
+    assert.equal(await printerPurpose.inputValue(), '-');
+    for (const name of ['Printer', 'Start time', 'End time']) {
+      const field = betaPanel.getByRole('combobox', { name, exact: true });
+      assert.equal(await field.isVisible(), true);
+      assert.equal(await field.isEnabled(), false);
+    }
+    assert.equal(await betaPanel.getByRole('button', { name: 'Review on NYP' }).isEnabled(), false);
     await betaPanel.getByLabel('Date', { exact: true }).fill('2026-12-04');
     const printerTabReady = page.waitForEvent('popup');
     await betaPanel.getByRole('button', { name: 'Check printer availability' }).click();
     const printerTab = await printerTabReady;
     await betaPanel.getByText('Choose a printer and an available range.').waitFor();
-    assert.equal(await betaPanel.getByLabel('Purpose', { exact: true }).inputValue(), '-');
+    assert.equal(await printerPurpose.inputValue(), '-');
     const printerEnd = betaPanel.getByRole('combobox', { name: 'End time', exact: true });
     assert.deepEqual(await printerEnd.locator('option').allTextContents(), ['10:00', '11:00']);
     await printerEnd.selectOption('1100');

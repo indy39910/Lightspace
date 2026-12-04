@@ -63,6 +63,7 @@ A running log of decisions, findings and fixed bugs, so any agent can pick up wh
 - **2026-12-04 3D printer beta:** A user-opened NYP facility tab checks availability using its own session. Home matches slots by printer code and time, and requires contiguous availability for a range. NYP's first Book action stages the starting slot for the confirmation page. Lightspace verifies that summary and fills the purpose and preferred range there. NYP's Confirm Booking button remains the student's action. The full handoff is covered with synthetic smoke data.
 - **2026-12-04 Printer confirmation handoff:** Store the pending draft on the NYP origin with a 90-second validity window, and consume it after matching and filling the review. This allows review to load in a new tab without relying on its URL marker or opener connection.
 - **2026-12-04 Printer form autofill:** Drive NYP's own facility controls, Check Availability button, slot radio, and Book button. Read the rendered grid and validate the full range on the same printer. Stage one starting slot and prefill the full preferred start and end on a single confirmation form. The student clicks Confirm Booking.
+- **2026-12-04 Printer form visibility:** Show the booking fields on Home as soon as both beta switches are enabled. Purpose is editable immediately. The live availability response supplies the printer and time choices.
 
 ## Findings (from a real student account, anonymised)
 - **API versions:** LE 1.100, LP 1.64.

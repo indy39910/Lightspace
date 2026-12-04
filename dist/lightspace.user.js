@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Lightspace — a lighter Brightspace
 // @namespace    https://github.com/indy39910
-// @version      0.5.5
+// @version      0.5.6
 // @description  A faster, cleaner front-end for NYP Brightspace, built on its own API. Unofficial and read-only. Open it at /d2l/home?lightspace
 // @author       indy39910
 // @license      MIT
@@ -2677,7 +2677,7 @@ const PrinterBeta = (() => {
       <label>Date <input name="date" type="date" required></label>
       <button class="btn" type="submit" value="availability">Check printer availability</button>
     </div>
-    <fieldset hidden>
+    <fieldset>
       <legend class="sr-only">3D printer reservation</legend>
       <div class="row-gap">
         <label><span id="printer-beta-machine">Printer</span><select name="printer" aria-labelledby="printer-beta-machine"></select></label>
@@ -2687,36 +2687,40 @@ const PrinterBeta = (() => {
         <button class="btn" type="submit" value="prepare">Review on NYP</button>
       </div><p class="sub" data-hours></p>
     </fieldset>
-    <p class="sub" role="status">Availability opens NYP in a separate tab. All times are Singapore time.</p>`;
+    <p class="sub" role="status">Check availability to choose a printer and time range. NYP opens in a separate tab. Times are in Singapore time.</p>`;
     const date = panel.elements.namedItem('date');
     date.min = date.value = Core.dayKey(new Date());
     panel.addEventListener('change', () => paint());
     panel.addEventListener('submit', submit);
     window.addEventListener('message', receive);
+    paint();
   }
 
   const field = (name) => panel.elements.namedItem(name);
   const status = (text) => { panel.querySelector('[role=status]').textContent = text; };
-  const setOptions = (select, values, label) => {
+  const setOptions = (select, values, label, placeholder) => {
     const previous = select.value;
-    select.replaceChildren(...values.map((value) => new Option(label(value), value)));
+    select.replaceChildren(...(values.length ? values.map((value) => new Option(label(value), value)) :
+      [new Option(placeholder, '')]));
     select.value = values.includes(previous) ? previous : values[0] || '';
+    select.disabled = !!pending || !values.length;
   };
 
   function paint() {
-    const entry = panel.querySelector('fieldset');
     field('date').disabled = !!pending;
+    field('purpose').disabled = pending?.kind === 'prepare';
     panel.querySelector('[value=availability]').disabled = !!pending;
-    entry.hidden = !slots.length || loadedDate !== field('date').value;
-    if (entry.hidden) return;
+    const dateSlots = loadedDate === field('date').value ? slots : [];
     const printer = field('printer'), start = field('start'), end = field('end');
-    const available = slots.filter((slot) => slot.printer === printer.value && slot.available && futureStart(loadedDate, slot.start));
-    setOptions(start, [...new Set(available.map((slot) => slot.start))], displayTime);
+    const printers = [...new Set(dateSlots.map((slot) => slot.printer))].sort();
+    setOptions(printer, printers, (name) => name, 'Check availability first');
+    const available = dateSlots.filter((slot) => slot.printer === printer.value && slot.available && futureStart(loadedDate, slot.start));
+    setOptions(start, [...new Set(available.map((slot) => slot.start))], displayTime, 'No start times');
     setOptions(end, [...new Set(available.map((slot) => slot.end))].filter((time) =>
-      covered(slots, printer.value, start.value, time)), displayTime);
+      covered(dateSlots, printer.value, start.value, time)), displayTime, 'No end times');
     panel.querySelector('[data-hours]').textContent = available.length ?
       'Available: ' + available.map((s) => displayTime(s.start) + '–' + displayTime(s.end)).join(', ') :
-      'No selectable times for this printer.';
+      printer.value ? 'No selectable times for this printer.' : '';
     panel.querySelector('[value=prepare]').disabled = !!pending || !end.value;
   }
 
@@ -2773,8 +2777,6 @@ const PrinterBeta = (() => {
     } else if (data.kind === 'slots' && pending.kind === 'availability') {
       slots = data.slots;
       loadedDate = pending.date;
-      const printers = [...new Set(slots.map((slot) => slot.printer))].sort();
-      setOptions(field('printer'), printers, (printer) => printer);
       finish(slots.length ? 'Choose a printer and an available range.' : 'NYP returned no printer slots for this date.');
     } else if (data.kind === 'review-opening' && pending.kind === 'prepare') {
       connected = false;
