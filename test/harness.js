@@ -3,7 +3,7 @@ const path = require('node:path');
 const { R } = require('./fixtures.js');
 
 function buildHarness() {
-  const sources = ['core', 'data', 'kit', 'brand', 'attachments', 'course', 'calendar', 'search', 'courses', 'settings', 'ui'];
+  const sources = ['core', 'data', 'kit', 'brand', 'attachments', 'course', 'calendar', 'search', 'courses', 'settings', 'printer-beta', 'ui'];
   const src = sources.map((name) => fs.readFileSync(path.join(__dirname, '..', 'src', name + '.js'), 'utf8')).join('\n');
   const seed = JSON.stringify(R).replace(/</g, '\\u003c');
   const scripts = [

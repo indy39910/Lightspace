@@ -71,6 +71,35 @@ async function run() {
     external.push(url.href);
     return request.fulfill({ status: 200, body: 'Synthetic Brightspace page' });
   });
+  const printerRequests = [];
+  const portalScript = fs.readFileSync(path.join(__dirname, '..', 'src', 'printer-beta.js'), 'utf8');
+  const printerGrid = { displayType: 'VSF', tr: {} };
+  for (const [start, end] of [['0900', '1000'], ['1000', '1100'], ['1100', '1200']]) {
+    printerGrid.tr[start + ' - ' + end] = [{
+      td2: `P.220-2|TEST_PRINTER|${start}-${end}`, subFacCode: 'TEST_PRINTER',
+      confirmed: start === '1100' ? 'Y' : 'N', toDisp: start === '1100' ? 'null' : 'Y',
+    }];
+  }
+  await context.route('https://studapps.nyp.edu.sg/ifrs/**', async (route) => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    if (request.method() === 'POST') {
+      const form = Object.fromEntries(new URLSearchParams(request.postData()));
+      printerRequests.push({ pathname, form });
+      if (form.actMode === 'checkavailability' && pathname.endsWith('/bookfacility')) {
+        return route.fulfill({ contentType: 'text/plain', body: JSON.stringify(printerGrid) });
+      }
+      return route.fulfill({ status: form.actMode === 'bookingconfirm' && pathname.endsWith('/bookingconfirmation') ? 200 : 400 });
+    }
+    const review = pathname.endsWith('/bookingconfirmation') ? `
+      <div class="form-group"><input id="facility-code" type="hidden">P.220-2 - 3D Printer</div>
+      <div class="form-group"><input id="subfacility-code" type="hidden">TEST_PRINTER - example printer</div>
+      <div class="form-group"><input id="date-time" type="hidden">04-Dec-2026 0900 - 1000</div>
+      <input id="purpose"><input id="start-time" readonly><input id="end-time" readonly>
+      <button id="submit-booking" onclick="window.confirmClicked = true">Confirm Booking</button>` : '';
+    return route.fulfill({ contentType: 'text/html', body: `<!doctype html><body>${review}<script>${portalScript}
+      PrinterBeta.startPortal('https://lightspace.test');</script></body>` });
+  });
   const page = await context.newPage();
   page.setDefaultTimeout(12000);
   const errors = [];
@@ -160,7 +189,7 @@ async function run() {
     await page.waitForFunction(async () => (await fixture.stored('pref:betaAttendance'))?.v === true);
     await nav('#/').click(); await betaPanel.waitFor();
     assert.equal(await betaPanel.getByRole('link', { name: /Open NYP attendance/ }).getAttribute('href'), 'https://attendance.nyp.edu.sg/');
-    assert.equal(await betaPanel.getByRole('link', { name: /facility booking/ }).count(), 0);
+    assert.equal(await betaPanel.getByRole('button', { name: 'Check printer availability' }).count(), 0);
     await nav('#/settings').click(); await heading('Settings');
     await betaPrinter.check();
     await page.waitForFunction(async () => (await fixture.stored('pref:betaPrinterBooking'))?.v === true);
@@ -176,7 +205,27 @@ async function run() {
     await betaMaster.check();
     await page.waitForFunction(async () => (await fixture.stored('pref:betaFeatures'))?.v === true);
     await nav('#/').click(); await betaPanel.waitFor();
-    assert.equal(await betaPanel.getByRole('link', { name: /facility booking/ }).getAttribute('href'), 'https://studapps.nyp.edu.sg/ifrs/bookfacility');
+    await betaPanel.getByLabel('Date', { exact: true }).fill('2026-12-04');
+    const printerTabReady = page.waitForEvent('popup');
+    await betaPanel.getByRole('button', { name: 'Check printer availability' }).click();
+    const printerTab = await printerTabReady;
+    await betaPanel.getByText('Choose a printer and an available range.').waitFor();
+    assert.equal(await betaPanel.getByLabel('Purpose', { exact: true }).inputValue(), '-');
+    const printerEnd = betaPanel.getByRole('combobox', { name: 'End time', exact: true });
+    assert.deepEqual(await printerEnd.locator('option').allTextContents(), ['10:00', '11:00']);
+    await printerEnd.selectOption('1100');
+    await betaPanel.getByRole('button', { name: 'Review on NYP' }).click();
+    await betaPanel.getByText('Review the details and click Confirm Booking in the NYP tab.').waitFor();
+    assert.equal(await printerTab.locator('#purpose').inputValue(), '-');
+    assert.equal(await printerTab.locator('#start-time').inputValue(), '0900');
+    assert.equal(await printerTab.locator('#end-time').inputValue(), '1100');
+    assert.equal(await printerTab.evaluate(() => window.confirmClicked), undefined);
+    assert.deepEqual(printerRequests.map(({ pathname, form }) => [pathname, form.actMode, form.selTimeFrom, form.selTimeTo, form.selFacility]), [
+      ['/ifrs/bookfacility', 'checkavailability', '', '', undefined],
+      ['/ifrs/bookfacility', 'checkavailability', '0900', '1100', undefined],
+      ['/ifrs/bookingconfirmation', 'bookingconfirm', undefined, undefined, 'P.220-2|TEST_PRINTER|0900-1000'],
+    ]);
+    await printerTab.close();
     await page.keyboard.press('g'); await page.keyboard.press('c'); await heading('November 2026');
     for (const tag of ['input', 'div']) {
       await page.evaluate((name) => {

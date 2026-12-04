@@ -1,5 +1,9 @@
 /* Entry: take over /d2l/home?lightspace (or any /d2l/ page with #lightspace; the old ?satchel / #satchel still work); elsewhere add a small launcher. */
 (() => {
+  if (location.origin === PrinterBeta.nypOrigin) {
+    PrinterBeta.startPortal();
+    return;
+  }
   const isRoute = /[?&](lightspace|satchel)\b/.test(location.search) || /^#(lightspace|satchel)$/.test(location.hash);
   if (isRoute) {
     // Stop Brightspace's own page from loading its scripts and styles, then draw Lightspace instead.

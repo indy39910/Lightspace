@@ -213,6 +213,13 @@ const UI = (() => {
   .page{max-width:1160px;margin:0 auto;padding:28px 36px;display:flex;flex-direction:column;gap:26px}
   .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
   .page-head .outlook-link,#nyp-beta-panel .btn{min-height:44px}
+  .printer-beta{display:grid;gap:12px;margin-top:12px}
+  .printer-beta fieldset{margin:0;padding:0;border:0;min-width:0}
+  .printer-beta label{display:grid;gap:4px}
+  .printer-beta .row-gap{align-items:end}
+  .printer-beta input,.printer-beta select{min-height:44px;padding:0 10px;border:1px solid var(--ctl);border-radius:9px;background:var(--card);color:var(--ink);font:inherit}
+  .printer-beta input[name=purpose]{width:12ch}
+  .printer-beta p{margin:4px 0 0}
   .page-head h1{margin:4px 0 0;font-size:28px;font-weight:600}
   .sub{font-size:13px;color:var(--mute)} small.sub{font-size:12px}
   h2{margin:0;font-size:15px;font-weight:600}
@@ -574,8 +581,8 @@ const UI = (() => {
       <div class="ph"><h2 id="nyp-beta">NYP services (beta)</h2></div>
       <div class="row-gap">
         ${beta.betaAttendance ? link('Open NYP attendance', 'https://attendance.nyp.edu.sg/') : ''}
-        ${beta.betaPrinterBooking ? link('Open NYP facility booking', 'https://studapps.nyp.edu.sg/ifrs/bookfacility') : ''}
-      </div></section>`;
+      </div>
+      ${beta.betaPrinterBooking ? '<div data-printer-beta></div>' : ''}</section>`;
   }
 
   function visitSummary(vm) {
@@ -714,7 +721,13 @@ const UI = (() => {
       if (route === S.route) document.title = `${(vm.allById[route.ou] || {}).name || 'Course'} · Lightspace`;
     } else if (S.route.view === 'home') {
       homeShownAt ??= Date.now();
-      main.className = 'home'; preserveFocus(main, () => { main.innerHTML = home(vm); }); document.title = 'Lightspace';
+      main.className = 'home';
+      preserveFocus(main, () => {
+        main.innerHTML = home(vm);
+        const printerPanel = main.querySelector('[data-printer-beta]');
+        if (printerPanel) PrinterBeta.attach(printerPanel);
+      });
+      document.title = 'Lightspace';
       for (const box of main.querySelectorAll('[data-feedback-body]')) {
         const feedback = vm.feedback[Number(box.dataset.feedbackBody)];
         if (feedback.feedbackHtml) Kit.sanitizeInto(box, feedback.feedbackHtml);

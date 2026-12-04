@@ -28,7 +28,7 @@ const SettingsView = (() => {
       <section class="panel" aria-labelledby="settings-appearance"><h2 id="settings-appearance">Appearance</h2>
         <label class="sync-option"><input type="checkbox" data-a="settings-dark-mode" ${document.documentElement.hasAttribute('data-lightspace-dark') ? 'checked' : ''}> Dark mode</label></section>
       <section class="panel" aria-labelledby="settings-beta"><h2 id="settings-beta">Beta features</h2>
-        <p class="sub">Try NYP services from Home. During this preview, attendance and booking open on NYP’s site.</p>
+        <p class="sub">Check printer availability on Home and confirm bookings on NYP’s site. Attendance opens on NYP’s site.</p>
         ${betaToggle(betaOptions[0], vm.beta)}
         <fieldset class="beta-options" ${vm.beta.betaFeatures ? '' : 'disabled'}>
           <legend class="sr-only">Individual beta features</legend>
