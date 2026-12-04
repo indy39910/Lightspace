@@ -37,8 +37,9 @@ Screenshots use made-up test data.
 
 ## Install
 1. Install [Tampermonkey](https://www.tampermonkey.net/) in Chrome, Edge or Firefox.
-2. **Chrome and Edge only:** open `chrome://extensions` (or `edge://extensions`), open Tampermonkey's **Details**, and turn on **Allow user scripts**. On older versions, turn on **Developer mode** instead. Without this, Lightspace silently does nothing.
-3. Open **[lightspace.user.js from the latest release](https://github.com/indy39910/lightspace/releases/latest/download/lightspace.user.js)**. Tampermonkey offers to install it.
+2. **Chrome and Edge only:** open `chrome://extensions` (or `edge://extensions`), open Tampermonkey's **Details**, and turn on **Allow user scripts**. On older versions, turn on **Developer mode** instead. Without this, Lightspace silently does nothing.<img width="1898" height="543" alt="image" src="https://github.com/user-attachments/assets/15df418b-bd9c-4ca7-9ae0-2aca0f0e396a" />
+3. Open **[lightspace.user.js from the latest release](https://github.com/indy39910/lightspace/releases/latest/download/lightspace.user.js)**. Tampermonkey offers to install it.<img width="1512" height="80" alt="image" src="https://github.com/user-attachments/assets/540bc7ac-6934-48d5-a7be-28ddd7c6464b" />
+
 4. Sign in to Brightspace as usual, then open `https://nyplms.polite.edu.sg/d2l/home?lightspace`, or click **Open Lightspace** at the bottom left of any Brightspace page.
 
 The first visit reads each course in the current semester once (about 5 seconds). Tampermonkey checks this repo's releases for updates.
