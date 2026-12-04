@@ -11,6 +11,15 @@ const SettingsView = (() => {
   let draft = null, showReset = false, saved = false, notice = '';
   const setDarkMode = (enabled) => document.documentElement.toggleAttribute('data-lightspace-dark', enabled);
   const loadAppearance = async () => setDarkMode((await Data.Prefs.get('darkMode', false)) === true);
+  const betaOptions = [
+    ['betaFeatures', 'Enable beta features'],
+    ['betaAttendance', 'Attendance'],
+    ['betaPrinterBooking', '3D printer booking'],
+  ];
+  const loadBeta = async () => Object.fromEntries(await Promise.all(betaOptions.map(async ([key]) =>
+    [key, (await Data.Prefs.get(key, false)) === true])));
+  const betaToggle = ([key, label], beta) => `<label class="sync-option">
+    <input type="checkbox" id="${key}" data-a="settings-beta" value="${key}" ${beta[key] ? 'checked' : ''}> ${label}</label>`;
 
   function render(vm, { syncing, synced, error, shortcuts }) {
     const rows = Object.keys(vm.allById).length;
@@ -18,6 +27,13 @@ const SettingsView = (() => {
       ${Kit.pageHead('Saved in this browser only', 'Settings')}
       <section class="panel" aria-labelledby="settings-appearance"><h2 id="settings-appearance">Appearance</h2>
         <label class="sync-option"><input type="checkbox" data-a="settings-dark-mode" ${document.documentElement.hasAttribute('data-lightspace-dark') ? 'checked' : ''}> Dark mode</label></section>
+      <section class="panel" aria-labelledby="settings-beta"><h2 id="settings-beta">Beta features</h2>
+        <p class="sub">Try NYP services from Home. During this preview, attendance and booking open on NYP’s site.</p>
+        ${betaToggle(betaOptions[0], vm.beta)}
+        <fieldset class="beta-options" ${vm.beta.betaFeatures ? '' : 'disabled'}>
+          <legend class="sr-only">Individual beta features</legend>
+          ${betaOptions.slice(1).map((option) => betaToggle(option, vm.beta)).join('')}
+        </fieldset></section>
       <section class="panel" aria-labelledby="settings-you"><h2 id="settings-you">You</h2>
       <form class="settings-name" data-a="settings-name">
         <label for="preferred-name">What should Lightspace call you?</label>
@@ -66,6 +82,12 @@ const SettingsView = (() => {
       await Data.Prefs.set('darkMode', el.checked);
       return;
     }
+    if (el.dataset.a === 'settings-beta' && betaOptions.some(([key]) => key === el.value)) {
+      if (el.value === 'betaFeatures') el.closest('section').querySelector('fieldset').disabled = !el.checked;
+      await Data.Prefs.set(el.value, el.checked);
+      await refresh();
+      return;
+    }
     if (el.dataset.a !== 'settings-frequency') return;
     await Data.Prefs.set('syncFrequency', el.value);
     Data.setPolicy(el.value);
@@ -111,7 +133,7 @@ const SettingsView = (() => {
     return true;
   }
 
-  return { title: 'Settings', loadAppearance, render, onClick, onChange, onInput, onSubmit, onKey,
+  return { title: 'Settings', loadAppearance, loadBeta, render, onClick, onChange, onInput, onSubmit, onKey,
     leave: () => { showReset = false; saved = false; notice = ''; draft = null; } };
 })();
 

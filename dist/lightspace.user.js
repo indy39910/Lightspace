@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Lightspace — a lighter Brightspace
 // @namespace    https://github.com/indy39910
-// @version      0.5.1
+// @version      0.5.2
 // @description  A faster, cleaner front-end for NYP Brightspace, built on its own API. Unofficial and read-only. Open it at /d2l/home?lightspace
 // @author       indy39910
 // @license      MIT
@@ -2334,6 +2334,15 @@ const SettingsView = (() => {
   let draft = null, showReset = false, saved = false, notice = '';
   const setDarkMode = (enabled) => document.documentElement.toggleAttribute('data-lightspace-dark', enabled);
   const loadAppearance = async () => setDarkMode((await Data.Prefs.get('darkMode', false)) === true);
+  const betaOptions = [
+    ['betaFeatures', 'Enable beta features'],
+    ['betaAttendance', 'Attendance'],
+    ['betaPrinterBooking', '3D printer booking'],
+  ];
+  const loadBeta = async () => Object.fromEntries(await Promise.all(betaOptions.map(async ([key]) =>
+    [key, (await Data.Prefs.get(key, false)) === true])));
+  const betaToggle = ([key, label], beta) => `<label class="sync-option">
+    <input type="checkbox" id="${key}" data-a="settings-beta" value="${key}" ${beta[key] ? 'checked' : ''}> ${label}</label>`;
 
   function render(vm, { syncing, synced, error, shortcuts }) {
     const rows = Object.keys(vm.allById).length;
@@ -2341,6 +2350,13 @@ const SettingsView = (() => {
       ${Kit.pageHead('Saved in this browser only', 'Settings')}
       <section class="panel" aria-labelledby="settings-appearance"><h2 id="settings-appearance">Appearance</h2>
         <label class="sync-option"><input type="checkbox" data-a="settings-dark-mode" ${document.documentElement.hasAttribute('data-lightspace-dark') ? 'checked' : ''}> Dark mode</label></section>
+      <section class="panel" aria-labelledby="settings-beta"><h2 id="settings-beta">Beta features</h2>
+        <p class="sub">Try NYP services from Home. During this preview, attendance and booking open on NYP’s site.</p>
+        ${betaToggle(betaOptions[0], vm.beta)}
+        <fieldset class="beta-options" ${vm.beta.betaFeatures ? '' : 'disabled'}>
+          <legend class="sr-only">Individual beta features</legend>
+          ${betaOptions.slice(1).map((option) => betaToggle(option, vm.beta)).join('')}
+        </fieldset></section>
       <section class="panel" aria-labelledby="settings-you"><h2 id="settings-you">You</h2>
       <form class="settings-name" data-a="settings-name">
         <label for="preferred-name">What should Lightspace call you?</label>
@@ -2389,6 +2405,12 @@ const SettingsView = (() => {
       await Data.Prefs.set('darkMode', el.checked);
       return;
     }
+    if (el.dataset.a === 'settings-beta' && betaOptions.some(([key]) => key === el.value)) {
+      if (el.value === 'betaFeatures') el.closest('section').querySelector('fieldset').disabled = !el.checked;
+      await Data.Prefs.set(el.value, el.checked);
+      await refresh();
+      return;
+    }
     if (el.dataset.a !== 'settings-frequency') return;
     await Data.Prefs.set('syncFrequency', el.value);
     Data.setPolicy(el.value);
@@ -2434,7 +2456,7 @@ const SettingsView = (() => {
     return true;
   }
 
-  return { title: 'Settings', loadAppearance, render, onClick, onChange, onInput, onSubmit, onKey,
+  return { title: 'Settings', loadAppearance, loadBeta, render, onClick, onChange, onInput, onSubmit, onKey,
     leave: () => { showReset = false; saved = false; notice = ''; draft = null; } };
 })();
 
@@ -2614,6 +2636,8 @@ const UI = (() => {
   .settings-wrap .panel{display:grid;gap:12px;padding:18px 22px}
   .settings-wrap h2{font-size:16px}
   .settings-wrap p{margin:0}
+  .beta-options{border:0;margin:0;padding:0 0 0 25px}
+  .beta-options:disabled{color:var(--mute)}
   .settings-name{display:grid;gap:6px;max-width:450px}
   .settings-name .row-gap{flex-wrap:nowrap}.settings-name input{min-width:0;flex:1}
   .settings-wrap input[type=text],.settings-wrap select{min-height:42px;padding:0 12px;border:1px solid var(--ctl);border-radius:9px;font:inherit;background:var(--card);color:var(--ink)}
@@ -2652,7 +2676,7 @@ const UI = (() => {
   main{flex:1;min-width:0}
   .page{max-width:1160px;margin:0 auto;padding:28px 36px;display:flex;flex-direction:column;gap:26px}
   .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
-  .page-head .outlook-link{min-height:44px}
+  .page-head .outlook-link,#nyp-beta-panel .btn{min-height:44px}
   .page-head h1{margin:4px 0 0;font-size:28px;font-weight:600}
   .sub{font-size:13px;color:var(--mute)} small.sub{font-size:12px}
   h2{margin:0;font-size:15px;font-weight:600}
@@ -2797,8 +2821,9 @@ const UI = (() => {
   async function buildVM(route, selected) {
     const today = Core.dayKey(new Date());
     const [c, me] = await Promise.all([Data.courses().catch(() => ({ value: null })), Data.me().catch(() => null)]);
-    const [overrides, pinnedList, hiddenList, displayName] = await Promise.all([
+    const [overrides, pinnedList, hiddenList, displayName, beta] = await Promise.all([
       Data.Prefs.get('semOverrides', {}), Data.Prefs.get('pinned', []), Data.Prefs.get('hiddenCourses', []), Data.Prefs.get('displayName', ''),
+      route.view === 'home' || route.view === 'settings' ? SettingsView.loadBeta() : null,
     ]);
     const pinned = new Set(pinnedList), hidden = new Set(hiddenList);
     const sems = Core.groupBySemester(c.value || [], overrides);
@@ -2871,7 +2896,7 @@ const UI = (() => {
       return saved?.v?.available ? [[course.id, saved.v.rows]] : [];
     })) : [];
     const cachedGrades = Object.fromEntries(gradePairs.flat());
-    return { today, week, week1, isCurrent, sems, semesters, curKey, sem: effective, visible, byId, allById, pinned, hidden, overrides,
+    return { today, week, week1, isCurrent, sems, semesters, curKey, sem: effective, visible, byId, allById, pinned, hidden, overrides, beta,
       first: displayName || me?.value?.first || '', brightspaceName: me?.value?.first || '', displayName, noCoursesSaved: !c.value,
       cards, deadlines: dl, groups: dl ? Core.groupDeadlines(dl, today) : null, allNews, calendarAdds, next, suggested,
       feedback, feedbackBy, seenFeedback, cachedGrades, newFileCount: newFiles.length,
@@ -2995,6 +3020,7 @@ const UI = (() => {
       ${S.error ? `<div class="banner" role="status"><span style="flex:1">${esc(S.error)}</span><button class="btn sm" data-a="refresh">Retry</button></div>` : ''}
       ${Kit.pageHead(dateLine + (vm.week > 0 ? ` · Week ${vm.week} of ${vm.sem.short}` : vm.isCurrent ? '' : ` · ${vm.sem.label}`), greet + (vm.first ? `, ${vm.first}` : ''),
         `<a class="btn outlook-link" href="${esc(Kit.safeOutHref('https://www.outlook.com/mail/?realm=mymail.nyp.edu.sg'))}" target="_blank" rel="noopener noreferrer">Outlook ${Kit.outGlyph}<span class="sr-only"> (opens in a new tab)</span></a>`)}
+      ${nypBetaPanel(vm.beta)}
       ${visitSummary(vm)}
       ${vm.noCoursesSaved ? '<section class="panel"><h2>No courses saved yet</h2><p class="sub">Use Refresh to read your courses from Brightspace.</p><button class="btn pri" data-a="refresh">Refresh</button></section>' : ''}
       ${S.syncing && vm.loading ? `<div class="panel" data-sync-panel><div class="ph"><h2>Getting your courses ready</h2><span class="sub" data-sync-count></span></div>${Kit.progressBar('Course sync')}<p class="note">This first sync reads every course once. After that, Lightspace opens instantly and refreshes in the background.</p></div>` : ''}
@@ -3002,6 +3028,18 @@ const UI = (() => {
       ${weekCards(vm)}
       <div class="grid"><div style="display:flex;flex-direction:column;gap:24px">${duePanel(vm)}${filesPanel(vm)}</div><div style="display:flex;flex-direction:column;gap:24px">${newsPanel(vm)}${feedbackPanel(vm)}</div></div>
     </div>`;
+  }
+
+  function nypBetaPanel(beta) {
+    if (!beta.betaFeatures || !(beta.betaAttendance || beta.betaPrinterBooking)) return '';
+    const link = (label, url) => `<a class="btn" href="${esc(Kit.safeOutHref(url))}" target="_blank" rel="noopener noreferrer">
+      ${label} ${Kit.outGlyph}<span class="sr-only"> (opens in a new tab)</span></a>`;
+    return `<section class="panel" id="nyp-beta-panel" aria-labelledby="nyp-beta">
+      <div class="ph"><h2 id="nyp-beta">NYP services (beta)</h2></div>
+      <div class="row-gap">
+        ${beta.betaAttendance ? link('Open NYP attendance', 'https://attendance.nyp.edu.sg/') : ''}
+        ${beta.betaPrinterBooking ? link('Open NYP facility booking', 'https://studapps.nyp.edu.sg/ifrs/bookfacility') : ''}
+      </div></section>`;
   }
 
   function visitSummary(vm) {

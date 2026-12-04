@@ -1,6 +1,6 @@
 // Concatenate src/ into dist/lightspace.user.js (+ .meta.js, the header Tampermonkey checks for updates)
 const fs = require('fs');
-const pkg = { version: '0.5.1' };
+const pkg = { version: '0.5.2' };
 const REPO = 'https://github.com/indy39910/lightspace';
 const icon = 'data:image/svg+xml;base64,' + Buffer.from(fs.readFileSync('docs/brand/lightspace-mark.svg', 'utf8')
   .replace(/<title>[\s\S]*?<\/title>\s*/, '')).toString('base64');

@@ -145,6 +145,38 @@ async function run() {
     assert.equal(hash(), '#/');
     await outlookTab.close();
     assert.deepEqual(external.splice(0), [outlookUrl]);
+    const betaPanel = page.getByRole('region', { name: 'NYP services (beta)', exact: true });
+    assert.equal(await betaPanel.count(), 0);
+    await nav('#/settings').click(); await heading('Settings');
+    const betaMaster = page.getByRole('checkbox', { name: 'Enable beta features' });
+    const betaAttendance = page.getByRole('checkbox', { name: 'Attendance', exact: true });
+    const betaPrinter = page.getByRole('checkbox', { name: '3D printer booking' });
+    assert.equal(await betaMaster.isChecked(), false);
+    assert.equal(await betaAttendance.isEnabled(), false);
+    assert.equal(await betaPrinter.isEnabled(), false);
+    await betaMaster.check();
+    await page.waitForFunction(async () => (await fixture.stored('pref:betaFeatures'))?.v === true);
+    await betaAttendance.check();
+    await page.waitForFunction(async () => (await fixture.stored('pref:betaAttendance'))?.v === true);
+    await nav('#/').click(); await betaPanel.waitFor();
+    assert.equal(await betaPanel.getByRole('link', { name: /Open NYP attendance/ }).getAttribute('href'), 'https://attendance.nyp.edu.sg/');
+    assert.equal(await betaPanel.getByRole('link', { name: /facility booking/ }).count(), 0);
+    await nav('#/settings').click(); await heading('Settings');
+    await betaPrinter.check();
+    await page.waitForFunction(async () => (await fixture.stored('pref:betaPrinterBooking'))?.v === true);
+    await betaMaster.uncheck();
+    await page.waitForFunction(async () => (await fixture.stored('pref:betaFeatures'))?.v === false);
+    await nav('#/').click(); await heading('Good afternoon, Alex');
+    assert.equal(await betaPanel.count(), 0);
+    await page.reload(); await heading('Good afternoon, Alex');
+    await nav('#/settings').click(); await heading('Settings');
+    assert.equal(await betaMaster.isChecked(), false);
+    assert.equal(await betaAttendance.isChecked(), true);
+    assert.equal(await betaPrinter.isChecked(), true);
+    await betaMaster.check();
+    await page.waitForFunction(async () => (await fixture.stored('pref:betaFeatures'))?.v === true);
+    await nav('#/').click(); await betaPanel.waitFor();
+    assert.equal(await betaPanel.getByRole('link', { name: /facility booking/ }).getAttribute('href'), 'https://studapps.nyp.edu.sg/ifrs/bookfacility');
     await page.keyboard.press('g'); await page.keyboard.press('c'); await heading('November 2026');
     for (const tag of ['input', 'div']) {
       await page.evaluate((name) => {
