@@ -16,14 +16,14 @@ const CourseView = (() => {
       read(Data.toc, ou, 'content'), read(Data.news, ou, 'news'), read(Data.deadlines, sem, 'due'), read(Data.grades, ou, 'grades')]);
     const dl = (due?.value || []).filter((d) => Number(d.ou) === ou);
     const seenFiles = (await Data.Prefs.get('seenFiles', {}))[ou] || null;
-    const seenNews = new Set(await Data.Prefs.get('seenNews', []));
+    const seenNews = new Set(await ctx.seedNews(n?.value ? { [ou]: n.value } : {}));
     const done = new Set(await Data.Prefs.get('doneItems', []));
     const tree = t ? t.value : null;
     const bySelection = new Map(Core.flatten(tree || []).map((node) => [selectionFor(node), node]));
     const newIds = new Set(tree && seenFiles ? Core.diffFiles(seenFiles, Core.flatten(tree, 'file')).map((f) => f.id) : []);
     const grades = gradeRead?.value;
     const seenGrades = (await Data.Prefs.get('seenGrades', {}))[ou];
-    return { course, sem, grades, seenGrades, tree, bySelection, at: t ? t.at : null, newsMissing: !n?.value, dueMissing: !due?.value, gradesMissing: !grades, datesIncomplete: Data.datesIncomplete(sem),
+    return { course, sem, grades, seenGrades, tree, bySelection, at: t ? t.at : null, newsMissing: !n?.value, dueMissing: !due?.value, gradesMissing: !grades, datesIncomplete: due?.partial,
       news: n?.value?.slice().sort((a, b) => (b.at || '').localeCompare(a.at || '')) || [],
       deadlines: dl, newIds, seenNews, done, week1: vm.week1, today: vm.today, seenFeedback: vm.seenFeedback,
       feedbackCounts: vm.feedbackBy[ou] || { items: 0, more: 0 } };
@@ -109,7 +109,7 @@ const CourseView = (() => {
     }).join('');
   }
 
-  const treeMessage = (d) => !d.tree ? "Couldn't read this course's content." : st.rows.length ? '' : 'Nothing matches.';
+  const treeMessage = (d) => !d.tree ? "Couldn't read this course's content." : !d.tree.length ? 'No content in this course yet.' : st.rows.length ? '' : 'Nothing matches.';
 
   function contentShell(d) {
     const chips = [['all', 'All'], ['pdf', 'PDFs'], ['sheet', 'Spreadsheets'], ['slides', 'Slides'], ['new', `New${d.newIds.size ? ` (${d.newIds.size})` : ''}`]];
@@ -117,7 +117,7 @@ const CourseView = (() => {
       <section class="tree-pane" aria-label="Course content">
         <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input id="c-filter" type="text" placeholder="Filter this course (/)" aria-label="Filter this course" value="${esc(st.filter)}"></label>
-        <div class="chips" role="group" aria-label="Show">${chips.map(([k, l]) => `<button class="chip-b${st.chip === k ? ' on' : ''}" aria-pressed="${st.chip === k}" data-a="c-chip" data-k="${k}">${esc(l)}</button>`).join('')}</div>
+        <div class="chips" role="group" aria-label="Show" ${d.tree?.length ? '' : 'hidden'}>${chips.map(([k, l]) => `<button class="chip-b${st.chip === k ? ' on' : ''}" aria-pressed="${st.chip === k}" data-a="c-chip" data-k="${k}">${esc(l)}</button>`).join('')}</div>
         <div id="c-tree" class="tree" role="tree" aria-label="Modules">${st.treeMarkup = treeHTML(d)}</div>
         <p class="empty" id="c-tree-status" ${treeMessage(d) ? '' : 'hidden'}>${esc(treeMessage(d))}</p>
         <p class="note">↑ ↓ move · ← → fold · Enter open · / filter</p>
@@ -140,13 +140,14 @@ const CourseView = (() => {
   }
 
   function previewHTML(d, selected) {
-    if (!st.sel) return `<p class="empty">Pick a file on the left.</p>`;
-    const isModule = st.sel.startsWith('m:'), id = st.sel.slice(2);
+    if (d.tree && !d.tree.length && (!st.sel || st.sel === 'm:root')) return '<p class="empty">Files and links appear here when your lecturer adds them.</p>';
+    if (d.tree && !st.sel) return `<p class="empty">Pick a file on the left.</p>`;
+    const isModule = !st.sel || st.sel.startsWith('m:'), id = (st.sel || '').slice(2);
     const item = isModule && id === 'root' && d.tree
       ? { title: 'All of ' + d.course.name, children: d.tree, path: [], root: true } : selected;
     if (!item) {
       const topicHref = !isModule && /^\d+$/.test(id) ? Kit.safeHref(`/d2l/le/content/${d.course.id}/viewContent/${id}/View`) : '#';
-      const message = !d.tree ? 'Course content is unavailable.' : isModule
+      const message = !d.tree ? "Brightspace didn't return this course's content." : isModule
         ? 'This module isn’t in the saved course content.' : 'This file isn’t in the saved course content.';
       return `<div class="empty pv-missing"><h2>Content unavailable</h2><p>${message}</p><p class="sub" role="status" data-content-refresh-status></p>
         <div class="row-gap"><button class="btn" data-a="c-refresh-content">Refresh course content</button>
@@ -180,7 +181,7 @@ const CourseView = (() => {
   async function fillText(f) {
     const box = el.querySelector('#c-text'); if (!box) return;
     try {
-      const blob = await (await Data.file(Kit.fileUrl(f))).blob();
+      const blob = await Data.file(Kit.fileUrl(f));
       Kit.textPreviewInto(box, await blob.slice(0, 200000).text(), f.ext);
       if (blob.size > 200000) box.insertAdjacentHTML('beforeend', '<p class="note">Preview stops here. Download the file to see the rest.</p>');
     } catch (e) { box.textContent = e.status === 401 ? 'Sign in to Brightspace again to see this file.' : "Couldn't load this file. Try Open in new tab."; }
@@ -219,7 +220,7 @@ const CourseView = (() => {
     const sel = d.news.find((n) => String(n.id) === String(st.newsSel)) || d.news[0];
     st.newsSel = sel.id;
     return `<div class="cv"><section class="tree-pane" aria-label="Announcement list">${d.news.map((n) => { const unseen = !d.seenNews.has(n.id);
-      return `<button class="ann hov${n.id === sel.id ? ' sel' : ''}" data-a="c-news" data-id="${esc(n.id)}" aria-current="${n.id === sel.id}"><span class="u" role="img" aria-label="${unseen ? 'Unread' : 'Seen'}" style="background:${unseen ? 'var(--acc)' : 'var(--ctl)'}"></span>
+      return `<button class="ann hov${n.id === sel.id ? ' sel' : ''}" data-a="c-news" data-id="${esc(n.id)}" aria-current="${n.id === sel.id}"><span class="u ${unseen ? 'unread' : 'seen'}" role="img" aria-label="${unseen ? 'Unread' : 'Seen'}"></span>
         <span style="min-width:0;flex:1"><span style="display:flex;justify-content:space-between;gap:8px"><span style="font-weight:${unseen ? 600 : 500}">${esc(n.title)}</span><small class="sub" style="flex:none">${esc(Core.fmtDay(Core.dayKey(n.at)))}</small></span>
         <span class="pv">${esc(Kit.preview(n.text))}</span></span></button>`; }).join('')}</section>
       <article class="preview-pane reader" aria-label="Announcement"><div class="pv-head"><div><div class="sub">${esc(d.course.name)} · ${esc(Core.fmtDay(Core.dayKey(sel.at)))}</div><h2 class="h pv-title">${esc(sel.title)}</h2></div>
@@ -252,9 +253,9 @@ const CourseView = (() => {
         <div class="due-actions">${status}<a class="link" href="${esc(Kit.safeHref(x.href))}" target="_blank" rel="noopener" aria-label="Open ${esc(x.title)} in Brightspace">Open ${Kit.outGlyph}${Kit.blankNote}</a></div>
         ${detail}</div>`;
     };
-    const block = (label, items, cls) => `<section class="due-group"><h2 class="lbl ${cls || ''}">${label} <span class="sub">· ${items.length}</span></h2>${items.length ? items.map(row).join('') : '<p class="empty">Nothing here.</p>'}</section>`;
+    const block = (label, items, cls) => !items.length ? '' : `<section class="due-group"><h2 class="lbl ${cls || ''}">${label} <span class="sub">· ${items.length}</span></h2>${items.map(row).join('')}</section>`;
     if (d.dueMissing) return `<div class="course-inner due-wrap"><div class="panel"><p class="empty">Couldn't load this course's dates. Use Refresh to try again.</p></div></div>`;
-    return `<div class="course-inner due-wrap">${d.datesIncomplete ? `<p class="banner" role="status">${Kit.INCOMPLETE}</p>` : ''}<div class="panel">${g.past.length ? block('Past due date · not submitted', g.past, 'bad') : ''}${block('This week', g.week, 'warn')}${g.soon.length || !g.later.length ? block('Next 14 days', g.soon) : ''}${g.later.length ? block('Later', g.later) : ''}</div>
+    return `<div class="course-inner due-wrap">${d.datesIncomplete ? `<p class="banner" role="status">${Kit.INCOMPLETE}</p>` : ''}<div class="panel">${block('Past due date · not submitted', g.past, 'bad')}${block('This week', g.week, 'warn')}${block('Next 14 days', g.soon)}${block('Later', g.later)}${g.past.length + g.week.length + g.soon.length + g.later.length ? '' : '<p class="empty">Nothing due. Dates your lecturer adds in Brightspace show up here.</p>'}</div>
       ${pastAll.length ? `<details class="panel" data-earlier${earlierOpen ? ' open' : ''}><summary class="lbl">Earlier this semester · ${pastAll.length}</summary>${pastAll.map(row).join('')}</details>` : ''}
       ${d.feedbackCounts.more ? `<div class="panel"><a class="link" href="${esc(Kit.safeHref(d.course.homeUrl))}" target="_blank" rel="noopener">${d.feedbackCounts.more} more in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a>
         <p class="note">Brightspace still counts feedback as unread until you open it there.</p></div>` : ''}
@@ -326,8 +327,20 @@ const CourseView = (() => {
     el = main; ctx = c;
     const route = c.route, ticket = ++rendering;
     const course = vm.allById[route.ou];
-    if (!course) { ctx.preserveFocus(el, () => { el.innerHTML = `<div class="page"><h1>Course unavailable</h1><p class="empty">That course isn't in your enrolments.</p><a class="link" href="#/">Back to Home</a></div>`; }); return; }
-    const d = await load(course, vm, route.tab);
+    if (!course) {
+      const [title, text] = vm.noCoursesSaved ? ["Couldn't load this course", "Your courses aren't saved yet, and Brightspace didn't answer."] : ['Course unavailable', "That course isn't in your enrolments."];
+      ctx.preserveFocus(el, () => { el.innerHTML = `<div class="page"><h1 class="h">${title}</h1><section class="panel start"><p class="sub">${text}</p><div class="row-gap">
+        <button class="btn pri" data-a="refresh">Refresh</button><a class="btn" href="#/">Back to Home</a></div></section></div>`; });
+      st.key = null;
+      return;
+    }
+    // Opening a course that isn't saved yet: don't leave the previous one on screen under the new address.
+    const slow = st.key === `${course.id}|${route.tab}` ? null : setTimeout(() => {
+      if (ticket !== rendering) return;
+      st.key = null;
+      el.innerHTML = `<div class="page" aria-busy="true"><h1 class="h" tabindex="-1">${esc(course.name)}</h1><div class="skel"></div><div class="skel"></div></div>`;
+    }, 150);
+    const d = await load(course, vm, route.tab).finally(() => clearTimeout(slow));
     if (ticket !== rendering || c.route !== route) return;
     const previous = data;
     data = d;
@@ -353,9 +366,9 @@ const CourseView = (() => {
       if (c.route.sel) st.newsSel = c.route.sel;
       const markup = newsHTML(d);
       const selected = d.news.find((n) => String(n.id) === String(st.newsSel));
-      paintAll(d, key, markup, selected ? selected.html || selected.text : '', () => {
+      paintAll(d, key, markup, selected ? (selected.html || selected.text) + JSON.stringify(selected.files) : '', () => {
         const box = el.querySelector('#c-ann'); if (selected && box) selected.html ? Kit.sanitizeInto(box, selected.html) : (box.textContent = selected.text);
-        AnnouncementAttachments.show(el.querySelector('#c-attachments'), course.id, selected);
+        AnnouncementAttachments.show(el.querySelector('#c-attachments'), course.id, selected, ctx.announce);
       }, selected?.id);
       if (selected) markNewsSeen(selected.id);
     } else if (tab === 'grades') {
@@ -468,7 +481,7 @@ const CourseView = (() => {
       t.disabled = true; status.textContent = 'Refreshing…';
       try {
         const { value } = await Data.toc(ou, { force: true });
-        const found = value && (selection === 'm:root' || Core.flatten(value).some((node) => selectionFor(node) === selection));
+        const found = value && (!selection || selection === 'm:root' || Core.flatten(value).some((node) => selectionFor(node) === selection));
         if (found) ctx.refresh();
         else status.textContent = value ? 'The item is still missing from the latest course content.' : 'Couldn’t refresh course content.';
       } catch { status.textContent = 'Couldn’t refresh course content.'; }
@@ -517,8 +530,8 @@ const CourseView = (() => {
   }
 
   function announceMatches() {
-    const count = st.rows?.length || 0;
-    ctx.announce(count ? `${count} ${count === 1 ? 'match' : 'matches'}.` : 'Nothing matches.');
+    const count = (st.rows || []).filter((row) => row.n.kind !== 'module').length;
+    ctx.announce(count ? `${count} ${count === 1 ? 'item' : 'items'}.` : st.rows?.length ? 'Only folders match.' : 'Nothing matches.');
   }
 
   function onInput(e) {

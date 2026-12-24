@@ -10,7 +10,8 @@
     "smoke:dist": "node test/dist.smoke.js",
     "harness": "node test/harness.js",
     "ci": "npm test && npm run smoke && npm run build && npm run smoke:dist",
-    "brand": "node tools/brand.js"
+    "brand": "node tools/brand.js",
+    "screenshots": "node tools/screenshots.js"
   },
   "devDependencies": {
     "playwright-core": "1.65.1"

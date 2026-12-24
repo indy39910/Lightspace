@@ -27,15 +27,16 @@ const Data = (() => {
     return new ApiError(401, path, 'signed-out');
   }
   /** A temporary failure: the saved copy is still the best answer. (403 and 404 are real answers from Brightspace.) */
-  const isOutage = (e) => ![403, 404].includes(e.status);
+  const isOutage = (e) => !(e.status >= 400 && e.status < 500) || [401, 408, 429].includes(e.status);
+  const TIMEOUT = 30e3; // a request that never answers must not hold one of the four places for good
 
   /** GET JSON from Brightspace with the user's session. Retries network errors, 429 and 5xx once. */
   function get(path, { retries = 1 } = {}) {
     return run(async () => {
       for (let i = 0; ; i++) {
         let r;
-        try { r = await fetch(path, { credentials: 'include', headers: { Accept: 'application/json' } }); }
-        catch (e) { if (i < retries) { await sleep(500 * (i + 1)); continue; } throw new ApiError(0, path, 'network'); }
+        try { r = await fetch(path, { credentials: 'include', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT) }); }
+        catch (e) { if (i < retries && e.name !== 'TimeoutError') { await sleep(500 * (i + 1)); continue; } throw new ApiError(0, path, 'network'); }
         if (atSignIn(r)) throw signedOutError(path);
         if ((r.status === 429 || r.status >= 500) && i < retries) { await sleep(800 * (i + 1)); continue; }
         if (!r.ok) throw new ApiError(r.status, path);
@@ -108,11 +109,11 @@ const Data = (() => {
       if (record) mem.set(k, record);
       return record;
     }
-    async function setRec(k, v, current = () => true) {
+    async function setRec(k, v, current = () => true, notes = {}) {
       const d = await db();
       await clearing;
       if (!current()) return null;
-      const rec = { v, at: Date.now() }; mem.set(k, rec);
+      const rec = { v, at: Date.now(), ...notes }; mem.set(k, rec);
       if (!d) return rec;
       await new Promise((res) => {
         try { const tx = d.transaction('kv', 'readwrite'); tx.objectStore('kv').put(rec, k); tx.oncomplete = tx.onerror = tx.onabort = res; } catch { res(); }
@@ -187,8 +188,8 @@ const Data = (() => {
    */
   async function swr(key, maxAgeMs, fetcher, { force = false, grade = false, wait = true } = {}) {
     const c = await Cache.getRec(key);
-    const cached = (stale = false) => c ? { value: c.v, at: c.at, stale } : { value: null, at: null, stale, error: failures.get(key) };
-    const fresh = c && (grade || policy === 'stale') && Date.now() - c.at < maxAgeMs;
+    const cached = (stale = false) => c ? { value: c.v, at: c.at, stale, partial: !!c.partial } : { value: null, at: null, stale, error: failures.get(key) };
+    const fresh = c && !c.partial && (grade || policy === 'stale') && Date.now() - c.at < maxAgeMs;
     if (fresh && (grade || !force)) return cached();
     if (!force && (policy === 'manual' || (checked.has(key) && !inFlight.has(key)))) return cached();
     let job = inFlight.get(key);
@@ -198,8 +199,9 @@ const Data = (() => {
       const refresh = async () => {
         await init();
         if (!current()) return null;
-        const v = await fetcher();
-        const rec = await Cache.setRec(key, v, current);
+        const notes = {}; // a fetcher sets notes.partial when some of its sources failed, so the result is shown as such and checked again
+        const v = await fetcher(notes);
+        const rec = await Cache.setRec(key, v, current, notes);
         failures.delete(key);
         if (rec && current()) emit('update', { key });
         return rec;
@@ -213,7 +215,7 @@ const Data = (() => {
       return { ...cached(true), pending: !c };
     }
     const rec = await job.pending;
-    return rec ? { value: rec.v, at: rec.at, stale: false } : { value: null, at: null, stale: false };
+    return rec ? { value: rec.v, at: rec.at, stale: false, partial: !!rec.partial } : { value: null, at: null, stale: false };
   }
 
   // ---------- user's own settings (saved on this device) ----------
@@ -276,12 +278,12 @@ const Data = (() => {
       files: (n.Attachments || []).map((x) => ({ id: x.FileId, name: x.FileName, size: x.Size ?? x.FileSize })), attachments: (n.Attachments || []).length,
       href: `/d2l/le/news/${ou}/${n.Id}/view` })), o);
 
-  /** Course file contents. Shares the request limit, and never mistakes the sign-in page for the file. */
+  /** Course file contents as a Blob. Shares the request limit until the last byte, and never mistakes the sign-in page for the file. */
   const file = (path) => run(async () => {
     const r = await fetch(path, { credentials: 'include' });
     if (atSignIn(r)) throw signedOutError(path);
     if (!r.ok) throw new ApiError(r.status, path);
-    return r;
+    return r.blob();
   });
 
   async function attachment(ou, newsId, fileId, signal) {
@@ -315,25 +317,31 @@ const Data = (() => {
     return { from, to, fromKey: Core.dayKey(from), toKey: Core.dayKey(to) };
   };
 
-  async function folderItems(ou, fromKey) {
+  async function folderItems(ou, fromKey, savedItem, notes) {
     const folders = await get(le(`/${ou}/dropbox/folders/`));
     return Promise.all(folders.filter((f) => !f.IsHidden).map(async (f) => {
       let subs = null;
       if (f.DueDate && Core.dayKey(f.DueDate) >= fromKey) {
         try { subs = await get(le(`/${ou}/dropbox/folders/${f.Id}/submissions/mysubmissions/`)); }
-        catch (e) { if (e.status === 401 || e.status === 0) throw e; }
+        catch (e) {
+          if (e.status === 401 || e.status === 0) throw e;
+          if (isOutage(e)) {
+            notes.partial = true;
+            const { submitted, statusKnown, hasFeedback, score, feedbackHtml, feedbackText } = savedItem(f) || {};
+            if (statusKnown) return { ...Core.normalizeFolder(f, ou, null), submitted, statusKnown, hasFeedback, score, feedbackHtml, feedbackText };
+          }
+        }
       }
       return Core.normalizeFolder(f, ou, subs);
     }));
   }
 
-  const incomplete = new Set(); // semesters where part of the last deadline refresh failed
   const deadlineKey = (sem) => `deadlines:${sem.key}:${sem.courses.map((course) => course.id).sort((a, b) => a - b).join(',')}`;
-  const deadlines = (sem, o) => swr(deadlineKey(sem), 15 * MIN, async () => {
+  const deadlines = (sem, o) => swr(deadlineKey(sem), 15 * MIN, async (notes) => {
     const ids = sem.courses.map((c) => c.id);
     if (!ids.length) return [];
     const csv = ids.join(','), w = semWindow(sem);
-    const key = deadlineKey(sem), saved = (await Cache.getRec(key))?.v || [], outages = [];
+    const saved = (await Cache.getRec(deadlineKey(sem)))?.v || [], outages = [];
     /** One failing source must not erase its saved dates, or stop the others from updating. */
     const orSaved = (request, mine) => request.catch((e) => {
       if (!isOutage(e)) return [];
@@ -347,10 +355,13 @@ const Data = (() => {
         (d) => d.source === 'myItems'),
       orSaved(paged(le(`/calendar/events/myEvents/?orgUnitIdsCSV=${csv}&startDateTime=${w.from.toISOString()}&endDateTime=${w.to.toISOString()}`))
         .then((rows) => rows.filter(ours).map(Core.normalizeEvent)), (d) => d.source === 'calendar'),
-      Promise.all(ids.map((ou) => orSaved(folderItems(ou, w.fromKey), (d) => d.source === 'dropbox' && Number(d.ou) === ou))),
+      Promise.all(ids.map((ou) => {
+        const mine = (d) => d.source === 'dropbox' && Number(d.ou) === ou;
+        return orSaved(folderItems(ou, w.fromKey, (f) => saved.find((d) => mine(d) && d.entityId === f.Id), notes), mine);
+      })),
     ]);
     if (outages.length === ids.length + 2) throw outages[0];
-    if (outages.length) incomplete.add(key); else incomplete.delete(key);
+    if (outages.length) notes.partial = true;
     return Core.pairWindows(Core.mergeDeadlines([due, cal, folders.flat()], { fromKey: w.fromKey, toKey: w.toKey }));
   }, o);
 
@@ -372,6 +383,6 @@ const Data = (() => {
   }
 
   return { V, ApiError, get, paged, Cache, Prefs, swr, me, courses, toc, news, file, attachment, updates, grades, quizzes, deadlineKey, deadlines, semWindow, syncSemester,
-    datesIncomplete: (sem) => incomplete.has(deadlineKey(sem)), watchTabs, beginVisit, setPolicy, clearSyncData, resetPreferences, get policy() { return policy; },
+    watchTabs, beginVisit, setPolicy, clearSyncData, resetPreferences, get policy() { return policy; },
     isSignedOut: () => signedOut };
 })();

@@ -49,6 +49,16 @@ async function run() {
       await refresh(page);
       await page.getByText(/didn't return every date/).waitFor();
       assert.deepEqual(await due.allTextContents(), before);
+      await page.evaluate(() => { location.hash = '#/calendar'; });
+      await page.getByText(/didn't return every date/).waitFor();
+      await page.evaluate(() => { location.hash = '#/'; });
+      await due.first().waitFor();
+      // Losing only the submission status must not turn "Not submitted" into "unknown".
+      await fault(page, 'mysubmissions', 503);
+      await refresh(page);
+      await page.getByText(/didn't return every date/).waitFor();
+      assert.deepEqual(await due.allTextContents(), before);
+      assert.ok(before.some((row) => row.includes('Not submitted')));
       await fault(page, '.', 'offline');
       await refresh(page);
       await page.locator('.banner').getByText(/Couldn't refresh/).waitFor();
@@ -76,9 +86,36 @@ async function run() {
       await page.getByText('Signed out of Brightspace').waitFor({ state: 'detached' });
       await context.close();
     }
+    { // A warning about missing dates survives a reload, because the gap does.
+      const { context, page } = await open(`fixture.fault = (url) => url.includes('calendar/events') && 500;`);
+      await page.goto(URL_HOME + '#/');
+      const warning = page.getByText(/didn't return every date/);
+      await warning.waitFor();
+      await page.reload();
+      await page.locator('section[aria-labelledby=due] .due').first().waitFor();
+      await warning.waitFor();
+      await context.close();
+    }
+    { // A link straight to a course: old announcements count as read, and a replaced attachment shows after Refresh.
+      const { context, page } = await open(`
+        R['/d2l/api/le/1.100/200120/news/'].push(...Array.from({ length: 5 }, (_, i) =>
+          ({ Id: 800 + i, Title: 'Old notice ' + i, StartDate: '2026-10-0' + (i + 1) + 'T01:00:00Z', Body: { Html: '<p>Old</p>' } })));`);
+      await page.goto(URL_HOME + '#/course/200120/news');
+      await page.locator('.tree-pane .ann').nth(5).waitFor();
+      assert.equal(await page.locator('.tree-pane').getByRole('img', { name: 'Unread' }).count(), 0);
+      await page.getByRole('button', { name: /^Synthetic lab sheet/ }).waitFor();
+      await page.evaluate(() => { fixture.responses['/d2l/api/le/1.100/200120/news/'][0].Attachments[0].FileName = 'Lab sheet v2.pdf'; });
+      await refresh(page);
+      await page.getByRole('button', { name: /^Lab sheet v2/ }).waitFor();
+      await context.close();
+    }
     { // Offline with nothing saved: say what is wrong, and recover.
       const { context, page } = await open(`fixture.fault = () => 'offline';`);
       await page.goto(URL_HOME + '#/');
+      await page.getByRole('heading', { name: "Couldn't reach Brightspace" }).waitFor();
+      await page.evaluate(() => { location.hash = '#/course/200120'; });
+      await page.getByRole('heading', { name: "Couldn't load this course" }).waitFor();
+      await page.evaluate(() => { location.hash = '#/'; });
       await page.getByRole('heading', { name: "Couldn't reach Brightspace" }).waitFor();
       await fault(page, '', null);
       await page.locator('main').getByRole('button', { name: 'Refresh' }).click();

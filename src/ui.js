@@ -9,7 +9,7 @@ const UI = (() => {
   body{font:14px/1.45 Inter,ui-sans-serif,system-ui,"Segoe UI",Roboto,sans-serif}
   a{color:inherit;text-decoration:none} a:hover{color:var(--acc-ink)} button{font:inherit;color:inherit}
   :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-  h1[tabindex="-1"]:focus{outline:none}
+  :is(h1,h2)[tabindex="-1"]:focus{outline:none}
   .skip-link{position:fixed;top:8px;left:8px;z-index:20;transform:translateY(-150%)}
   .skip-link:focus{transform:none}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
@@ -63,7 +63,7 @@ const UI = (() => {
   .search-dialog footer{flex-wrap:wrap;gap:16px;background:var(--side);border:0;border-top:1px solid var(--line2);color:var(--mute);font-size:12px}
   .search-dialog footer span:last-child{margin-left:auto}
   .course-inner{width:100%;max-width:1160px;margin:0 auto;padding:28px 36px;overflow:auto}
-  .grades-wrap{display:grid;gap:16px}
+  .grades-wrap{display:grid;grid-auto-rows:max-content;gap:16px}
   .grades-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   .grades-summary .panel{padding:16px 18px}
   .grades-summary .sub,.grades-table small{font-size:12px;color:var(--mute);display:block}
@@ -98,7 +98,7 @@ const UI = (() => {
   .calendar-wrap [data-a=cal-month]{min-width:44px;justify-content:center}
   .cal-switch{display:flex;padding:3px;background:var(--line2);border-radius:10px}
   .cal-switch .btn{border:0;background:none}
-  .cal-switch button[aria-pressed=true]{background:var(--card);box-shadow:0 1px 3px #16181d20}
+  .cal-switch button[aria-pressed=true]{background:var(--card);box-shadow:inset 0 0 0 1px var(--ctl)}
   .cal-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:16px;align-items:start}
   .cal-grid{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
   .cal-grid{--week-width:52px;--day-heading:26px;--day-padding:6px;--range-track:28px}
@@ -111,7 +111,7 @@ const UI = (() => {
     display:flex;flex-direction:column;gap:4px;text-align:left}
   .cal-day.outside,.cal-day:hover{background:var(--side)}
   .cal-day[aria-pressed=true]{background:var(--acc-soft);box-shadow:inset 0 0 0 2px var(--acc)}
-  .cal-day:focus-visible{outline-offset:-3px}
+  .cal-day:focus-visible{outline:3px solid var(--ink);outline-offset:-5px}
   .cal-day-head{display:flex;align-items:center;justify-content:space-between;gap:4px;width:100%;font-size:13px;font-weight:600}
   .cal-week-row .cal-day-head{min-height:var(--day-heading);margin-bottom:calc(var(--range-lanes) * var(--range-track))}
   .cal-day-head small,.cal-chip>span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -143,7 +143,7 @@ const UI = (() => {
   .cal-filter{display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer}
   .cal-filter span{flex:1}.cal-filter input{width:17px;height:17px;margin:0}
   .cal-key{display:grid;gap:6px;margin-top:8px;padding-top:10px;border-top:1px solid var(--line2);font-size:12px;color:var(--mute)}
-  .cal-key span{display:flex;align-items:center;gap:8px}.cal-key i{width:22px;height:14px;border-color:var(--line)}
+  .cal-key span{display:flex;align-items:center;gap:8px}.cal-key i{width:22px;height:14px;padding:0;flex:none}
   .cal-agenda-row{display:grid;grid-template-columns:115px 1fr;gap:16px;padding:12px 0;border-bottom:1px solid var(--line2)}
   .cal-agenda .cal-event{border:0;padding:0;margin:0 0 8px}
   .manage-wrap{gap:20px}
@@ -169,10 +169,11 @@ const UI = (() => {
   .manage-options .btn.ellipsis{width:40px;padding:0;justify-content:center;color:var(--mute);font-size:18px}
   .manage-options:has([aria-expanded=true]){z-index:3}
   .manage-menu{left:auto;top:100%;right:0;width:240px}
+  .manage-menu.up{top:auto;bottom:100%}
   .manage-menu button{min-height:40px}.manage-menu .lbl{padding:7px 10px 3px;font-size:11px}
   .manage-menu button[aria-current=true]{background:var(--acc-soft);font-weight:600}
   .manage-list .manage-code{font-size:14px} .settings-course:not(.is-hidden) .manage-code{color:var(--ink)}
-  .settings-wrap{gap:18px}.settings-wrap>.panel{width:100%;max-width:820px}
+  .page.settings-wrap{gap:18px;max-width:892px}
   .settings-wrap .panel{display:grid;gap:12px;padding:18px 22px}
   .settings-wrap h2{font-size:16px}
   .settings-wrap p{margin:0}
@@ -193,12 +194,14 @@ const UI = (() => {
   .settings-keys dd{margin:0}
   .settings-shortcut-label{margin-bottom:4px;font-weight:500}
   @media(max-width:940px){.settings-course{grid-template-columns:minmax(130px,1fr) minmax(130px,1fr) 56px 40px}}
+  @media(max-width:1060px){.cal-verb{display:none}.cal-chip{padding-inline:4px}}
   @media(max-width:1120px){.manage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @media(max-width:1280px){.cal-layout{grid-template-columns:minmax(0,1fr)}.cal-aside{grid-template-columns:repeat(2,minmax(0,1fr))}.cal-aside>[aria-label='Found in announcements']{grid-column:1/-1;order:1}}
   .crs{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border-radius:8px}
   .crs.on{background:var(--acc-soft)} .crs.on b{font-weight:600}
   .dot{width:10px;height:10px;border-radius:3px;flex:none;display:inline-block}
-  .crs .t{flex:1;min-width:0;display:flex;flex-direction:column} .crs .t b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .crs .t{flex:1;min-width:0;display:flex;flex-direction:column} .crs .t b{font-weight:500;line-height:1.3} .crs .t b,.tr .tt b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal}
+  .navl:not(.primary) .crs{padding-block:4px}
   .crs .t small{font-size:12px;color:var(--mute)}
   .badge{font-size:12px;font-weight:600;color:var(--acc-ink);background:#DCEDEA;border-radius:999px;padding:1px 8px}
   .foot{margin-top:auto;border-top:1px solid var(--line);padding:12px 10px 0;display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--mute)}
@@ -221,7 +224,7 @@ const UI = (() => {
   .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px;transition:border-color .12s}
   a.card:hover{border-color:var(--ctl);color:inherit}
-  .card .c{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mute)}.card .c .course-label{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card .c{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mute)}.card .c .course-label{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.course-code{flex:none;margin-left:-4px}
   .card .m{font-weight:600;font-size:15px;line-height:1.3}
   .card .d{font-size:13px;color:var(--mute)}
   .card .cta{margin-top:auto;font-size:13px;color:var(--acc-ink);font-weight:500}
@@ -240,14 +243,15 @@ const UI = (() => {
   .chip{font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;white-space:nowrap} .chip.ok{color:var(--ok);background:var(--ok-soft)} .chip.warn{color:var(--warn);background:var(--warn-soft)}
   .ann{display:flex;gap:10px;padding:10px 8px;margin:2px -8px 0;border-radius:8px;border:0;background:none;width:calc(100% + 16px);text-align:left;cursor:pointer}
   .tree-pane .ann{margin:2px 0 0;width:100%}
-  .ann.sel{background:var(--acc-soft)}
+  .ann.sel,.tr.sel{box-shadow:inset 3px 0 0 var(--acc)} .ann.sel{background:var(--acc-soft)}
+  .u.seen{border:1.5px solid var(--ctl)} .u.unread{background:var(--acc)}
   .ann .u{flex:none;margin-top:6px;width:8px;height:8px;border-radius:50%}
   .ann .pv{display:block;font-size:13px;color:var(--mute);line-height:1.4;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .ann .meta{display:block;font-size:12px;color:var(--mute);margin-top:4px}
   .ann-body{margin:4px 0 10px 18px;padding:12px 14px;background:var(--bg);border-radius:10px;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
   .ann-html>:first-child{margin-top:0} .ann-html>:last-child{margin-bottom:0}
   .file{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 8px;margin:0 -8px;border-radius:8px;border:0;background:none;width:calc(100% + 16px);text-align:left;cursor:pointer}
-  .ext{flex:none;width:44px;font-size:12px;font-weight:600;text-align:center;border-radius:5px;padding:3px 0;color:var(--mute);background:#EEECE6}
+  .ext{display:inline-block;flex:none;width:44px;font-size:12px;font-weight:600;text-align:center;border-radius:5px;padding:3px 0;color:var(--mute);background:#EEECE6}
   .ext--red{color:#9F1239;background:#FCE7EC} .ext--green{color:#166534;background:#DDF3E4} .ext--blue{color:#1E40AF;background:#E3EAFB}
   .ext--orange{color:#9A3412;background:#FDE8DC} .ext--indigo{color:#3730A3;background:#E6E7FB}
   .file .n{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500} .file small{font-size:12px;color:var(--mute)}
@@ -263,8 +267,9 @@ const UI = (() => {
   main.course{height:100vh;display:flex;flex-direction:column;min-width:0}
   .ch{padding:16px 28px 0;background:var(--side);border-bottom:1px solid var(--line)}
   .ch-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px}
+  .ch-top>:first-child{flex:1;min-width:min(320px,100%)}
   .ch-title{margin:2px 0 0;display:flex;align-items:center;gap:10px;font-size:24px;font-weight:600}
-  .tabs{display:flex;gap:4px;margin-top:10px}
+  .tabs{display:flex;flex-wrap:wrap;gap:4px;margin-top:10px}
   .tabs a{min-height:44px;display:flex;align-items:center;gap:6px;padding:0 14px;color:var(--mute);font-weight:500;box-shadow:inset 0 -2px 0 transparent}
   .tabs a.on{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px 0 var(--acc)}
   .pill{font-size:12px;font-weight:600;color:var(--mute);background:#EEECE6;border-radius:999px;padding:1px 8px;white-space:nowrap;flex:none}
@@ -276,14 +281,16 @@ const UI = (() => {
   .chips{display:flex;flex-wrap:wrap;gap:6px}
   .chip-b{min-height:40px;padding:0 12px;border-radius:999px;border:1px solid var(--ctl);background:#fff;font-size:12px;font-weight:500;cursor:pointer}
   .chip-b.on{background:var(--ink);border-color:var(--ink);color:#fff}
+  @media(max-width:1120px){.chips{gap:4px}.chip-b{padding:0 9px}}
   .tree{display:flex;flex-direction:column;gap:1px}
   .tr{display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 8px;border:0;border-radius:7px;background:none;cursor:pointer;text-align:left;width:100%}
   .tr:hover{background:#F1F0EB;color:inherit} .tr.sel{background:var(--acc-soft)}
   .tr .chev{flex:none;width:14px;color:var(--mute);font-size:11px}
   .tr .tt{flex:1;min-width:0;display:flex;flex-direction:column;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .tr .tt>span{overflow:hidden;text-overflow:ellipsis} .tr .tt b{font-weight:600;overflow:hidden;text-overflow:ellipsis} .tr .tt small{font-size:12px;color:var(--mute)}
+  .tr .tt>span{overflow:hidden;text-overflow:ellipsis} .tr .tt b{font-weight:600;line-height:1.3} .tr .tt small{font-size:12px;color:var(--mute)}
   .preview-pane{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px;padding:18px 24px;overflow:auto}
   .pv-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-start}
+  .pv-head .btn.ghost{padding:0 6px;margin:0 -6px}
   .pv-title{margin:2px 0;font-size:20px;font-weight:600}
   .pv-frame{flex:1;min-height:480px;width:100%;border:1px solid var(--line);border-radius:10px;background:#fff}
   .pv-box{flex:1;min-height:320px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;text-align:center}
@@ -296,8 +303,8 @@ const UI = (() => {
   .course-download{position:relative}.course-download summary{cursor:pointer}.course-download .menu{top:44px;left:auto;min-width:175px}
   .pv-missing{margin:auto;max-width:420px;text-align:center}.pv-missing .row-gap{justify-content:center}
   .mod-list{display:flex;flex-direction:column;gap:2px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 16px}
-  .reader .ann-html{max-width:720px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px 26px;font-size:15px;line-height:1.6;overflow-wrap:anywhere}
-  .ann-html a{color:var(--acc-ink);text-decoration:underline} .ann-html img{max-width:100%;height:auto} .ann-html table{border-collapse:collapse} .ann-html td,.ann-html th{border:1px solid var(--line2);padding:4px 8px}
+  .reader .ann-html{max-width:720px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px 26px;font-size:15px;line-height:1.6;overflow-wrap:anywhere;overflow-x:auto}
+  .ann-html a{color:var(--acc-ink);text-decoration:underline} .ann-html img{max-width:100%;height:auto} .ann-html table{border-collapse:collapse} .ann-html :is(td,th){overflow-wrap:normal} .ann-html td,.ann-html th{border:1px solid var(--line2);padding:4px 8px}
   .attachment-panel{max-width:720px;margin-top:16px}
   .attachment-panel h3{margin:0;font-size:15px}
   .attachment-entry{border-top:1px solid var(--line2)}
@@ -322,6 +329,10 @@ const UI = (() => {
   details.panel summary{cursor:pointer;min-height:40px;display:flex;align-items:center}
   .page a:not(.card,.due,.file,.search-result),.cal-event a,.cal-suggestion a,.course-inner .panel>a,.settings-course>a,.attachment-preview a{display:inline-flex;align-items:center;min-height:40px}
   .settings-course select{appearance:none;padding-right:28px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%235B616E'/%3E%3C/svg%3E") no-repeat right 8px center}
+  /* narrow windows and browser zoom */
+  @media(max-width:900px){.side{flex-basis:208px;padding-inline:10px}.page,.course-inner{padding:20px 18px}.ch{padding-inline:18px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .cv{flex-direction:column;overflow:auto}.cv .tree-pane{flex:none;max-width:none;max-height:50vh;border-right:0;border-bottom:1px solid var(--line)}.cv .preview-pane{flex:none;overflow:visible}
+    .due .tt,.due-row .tt,.tr .tt>span,.file .n{white-space:normal}.cal-aside{grid-template-columns:minmax(0,1fr)!important}.side-search kbd{display:none}}
   :root[data-lightspace-dark]{
     color-scheme:dark;
     --bg:#111418;--side:#171B20;--card:#1E242B;--line:#38424E;--line2:#2A333D;--ctl:#758394;
@@ -371,6 +382,15 @@ const UI = (() => {
   };
   const navigate = (h) => { if (location.hash === h) onRoute(); else location.hash = h; };
 
+  /** Set the read baseline for courses whose announcements loaded for the first time. Must run before anything in them is marked read. */
+  async function seedNews(newsByCourse) {
+    const [seen, seeded] = await Promise.all([Data.Prefs.get('seenNews', []), Data.Prefs.get('seededNews', [])]);
+    const seeds = Core.seedSeenNews(newsByCourse, seen, seeded, Date.now() - 7 * 864e5);
+    if (!seeds) return seen;
+    await Data.Prefs.update('seededNews', [], (saved) => [...new Set([...saved, ...seeds.seeded])]);
+    return Data.Prefs.update('seenNews', [], (saved) => [...new Set([...saved, ...seeds.seen])]);
+  }
+
   // ---------- view model ----------
   async function buildVM(route, selected) {
     const today = Core.dayKey(new Date());
@@ -411,15 +431,8 @@ const UI = (() => {
     });
     if (Object.keys(firstIndex).length) await Data.Prefs.update('seenFiles', {}, (saved) => ({ ...firstIndex, ...saved }));
 
-    let seenNews = await Data.Prefs.get('seenNews', []);
     const allNews = newsL.flat().filter(Boolean).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
-    const loadedNews = Object.fromEntries(ids.flatMap((ou, i) => newsL[i] ? [[ou, newsL[i]]] : []));
-    const seeds = Core.seedSeenNews(loadedNews, seenNews, await Data.Prefs.get('seededNews', []), Date.now() - 7 * 864e5);
-    if (seeds) {
-      seenNews = await Data.Prefs.update('seenNews', [], (saved) => [...new Set([...saved, ...seeds.seen])]);
-      await Data.Prefs.update('seededNews', [], (saved) => [...new Set([...saved, ...seeds.seeded])]);
-    }
-    const seen = new Set(seenNews);
+    const seen = new Set(await seedNews(Object.fromEntries(ids.flatMap((ou, i) => newsL[i] ? [[ou, newsL[i]]] : []))));
 
     const cards = visible.map((course, i) => {
       const t = trees[i]; if (!t) return { course, kind: treeReads[i].pending ? 'loading' : 'missing' };
@@ -454,7 +467,7 @@ const UI = (() => {
       first: displayName || me?.value?.first || '', brightspaceName: me?.value?.first || '', displayName, noCoursesSaved: !c.value, coursesError: c.error,
       cards, deadlines: dl, done, groups: dl ? Core.groupDeadlines(dl, today) : null, allNews, calendarAdds, next, suggested,
       feedback, feedbackBy, seenFeedback, cachedGrades, newFileCount: newFiles.length,
-      duePending: !!dueRead.pending, datesIncomplete: Data.datesIncomplete(effective), newsPending: newsReads.some((r) => r.pending),
+      duePending: !!dueRead.pending, datesIncomplete: dueRead.partial, newsPending: newsReads.some((r) => r.pending),
       newsMissing: newsReads.some((r) => !r.value && !r.pending), seen, newFiles: newFiles.sort((a, b) => (b.modified || '').localeCompare(a.modified || '')).slice(0, 8),
       unseenBy, syncedAt: c.at, loading: treeReads.some((r) => r.pending) };
   }
@@ -498,7 +511,7 @@ const UI = (() => {
   function weekCards(vm) {
     return `<section aria-labelledby="tw"><div class="ph" style="margin-bottom:6px"><h2 id="tw">${vm.isCurrent && vm.week ? (vm.cards.some((card) => card.kind === 'recent') ? 'This week' : `Week ${vm.week} in your courses`) : 'Your courses'}</h2></div>
       <div class="cards">${vm.cards.map((k) => {
-        const c = k.course, head = `<span class="c"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span><span class="course-label" title="${esc(c.code)}">${esc(c.name)} · ${esc(c.code)}</span></span>`;
+        const c = k.course, head = `<span class="c"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span><span class="course-label" title="${esc(c.name)}">${esc(c.name)}</span><span class="course-code">· ${esc(c.code)}</span></span>`;
         if (k.kind === 'loading') return `<div class="card" aria-busy="true">${head}<div class="skel" style="height:48px"></div></div>`;
         if (k.kind === 'missing') return `<a class="card" href="#/course/${c.id}">${head}<span class="m">Not loaded yet</span><span class="d">This course's content isn't saved. Use Refresh to try again.</span><span class="cta">Open course →</span></a>`;
         if (k.kind === 'week') return `<a class="card" href="#/course/${c.id}/content/m:${esc(k.mod.id)}">${head}<span class="m">${esc(Kit.cleanTitle(k.mod.title))}</span>
@@ -538,7 +551,7 @@ const UI = (() => {
     const news = S.allNews ? vm.allNews : vm.allNews.slice(0, NEWS_SHOWN);
     return `<section class="panel news-panel" aria-labelledby="ann"><div class="ph"><h2 id="ann">Announcements</h2>${anyUnseen ? `<button class="link" data-a="newsSeen" title="Read status is kept on this device">Mark all seen</button>` : ''}</div>
       ${news.length ? news.map((n) => { const c = vm.allById[n.ou] || {}; const unseen = !vm.seen.has(n.id), open = S.open.has('n' + n.id);
-        return `<button class="ann hov" data-a="news" data-id="${esc(n.id)}" aria-expanded="${open}"><span class="u" role="img" aria-label="${unseen ? 'Unread' : 'Seen'}" style="background:${unseen ? 'var(--acc)' : 'var(--ctl)'}"></span>
+        return `<button class="ann hov" data-a="news" data-id="${esc(n.id)}" aria-expanded="${open}"><span class="u ${unseen ? 'unread' : 'seen'}" role="img" aria-label="${unseen ? 'Unread' : 'Seen'}"></span>
           <span style="min-width:0;flex:1"><span style="display:block;font-weight:${unseen ? 600 : 500}">${esc(n.title)}</span>${open ? '' : `<span class="pv">${esc(Kit.preview(n.text))}</span>`}
           <span class="meta">${esc(c.name || '')} · ${esc(Core.relDays(vm.today, Core.dayKey(n.at)).replace(/^in /, ''))}</span></span></button>
           ${open ? `<div class="ann-body"><div class="ann-html" data-news-body="${esc(n.id)}"></div><div style="margin-top:8px">${n.attachments ? `<span class="sub">${n.attachments} attachment${n.attachments === 1 ? '' : 's'} · </span>` : ''}<a class="link" href="#/course/${n.ou}/news/${n.id}" aria-label="Open in course: ${esc(n.title)}">Open in course <span aria-hidden="true">→</span></a></div></div>` : ''}`; }).join('')
@@ -661,7 +674,7 @@ const UI = (() => {
       const href = announcement ? `#/course/${course.id}/news/${encodeURIComponent(item.sourceNewsId)}` : Kit.safeHref(item.href);
       return `<a class="due hov" href="${esc(href === '#' ? '#/course/' + course.id + '/due' : href)}" ${!announcement && href !== '#' ? 'target="_blank" rel="noopener"' : ''}>
         <span class="w cap">${esc(item.when)}</span><span><span class="tt">${esc(item.title)}</span><span class="mt">
-        <span class="dot" style="background:${course.color}" aria-hidden="true"></span>${esc(course.name)} · ${announcement ? 'From an announcement' : 'Brightspace'}</span></span>
+        <span class="dot" style="background:${course.color}" aria-hidden="true"></span>${esc(course.name)}${announcement ? ' · From an announcement' : ''}</span></span>
         <span class="sub">${announcement ? 'Read →' : 'Open ↗'}</span>${!announcement && href !== '#' ? Kit.blankNote : ''}</a>`;
     }).join('');
     const dates = vm.suggested ? `<p class="note">${vm.suggested} ${vm.suggested === 1 ? 'date' : 'dates'} found in announcements · <a href="#/calendar">Review on Calendar →</a></p>` : '';
@@ -716,6 +729,11 @@ const UI = (() => {
   const markSeen = (pref, ids) => Data.Prefs.update(pref, [], (seen) => [...new Set([...seen, ...ids])]);
   const markFeedbackSeen = (key) => markSeen('seenFeedback', [key]);
 
+  function focusPanel(id) {
+    const title = document.getElementById(id);
+    if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
+  }
+
   /** Swap in new markup only when it differs from what this region already shows. Returns true if it painted. */
   const painted = new Map();
   function paint(region, markup) {
@@ -724,14 +742,14 @@ const UI = (() => {
     painted.set(region, markup);
     return true;
   }
-  const ctx = { get route() { return S.route; }, navigate, refresh: () => later(), preserveFocus, announce, markFeedbackSeen, refreshView };
+  const ctx = { get route() { return S.route; }, navigate, refresh: () => later(), preserveFocus, announce, markFeedbackSeen, seedNews, refreshView };
   async function render() {
     const vm = S.vm; if (!vm) return;
     const route = S.route, revision = ++renderRevision;
     preserveFocus(side, () => paint(side, sidebar(vm)), (before) =>
       side.querySelector(before.closest('.sem') ? '[data-a=sem]' : '[aria-current=page]')?.focus());
     if (S.route.view === 'course') {
-      if (main.className !== 'course') { main.className = 'course'; main.innerHTML = '<div class="page" aria-busy="true"><div class="skel"></div></div>'; painted.delete(main); CourseView.state.key = null; }
+      if (main.className !== 'course') { main.className = 'course'; main.innerHTML = ''; painted.delete(main); CourseView.state.key = null; }
       await CourseView.render(main, vm, ctx);
       if (route === S.route) document.title = `${(vm.allById[route.ou] || {}).name || 'Course'} · Lightspace`;
     } else if (S.route.view === 'home') {
@@ -856,7 +874,7 @@ const UI = (() => {
       return;
     }
     if (a.startsWith('settings-') && S.route.view === 'settings') {
-      await SettingsView.onClick(el, main, { render, refreshView, sync, reset: () => {
+      await SettingsView.onClick(el, main, { render, refreshView, sync, announce, reset: () => {
         S.semKey = null; S.open.clear(); S.shortcuts = true; S.allNews = false; lastVisit = null; dismissed = false; CalendarView.reset(); CourseView.leave();
       } });
       return;
@@ -911,11 +929,13 @@ const UI = (() => {
     } else if (a === 'newsAll') {
       S.allNews = !S.allNews; await render();
     } else if (a === 'newsSeen') {
-      await markSeen('seenNews', S.vm.allNews.map((n) => n.id)); announce('All announcements marked as seen.'); later();
+      await markSeen('seenNews', S.vm.allNews.map((n) => n.id)); await refreshView();
+      focusPanel('ann'); announce('All announcements marked as seen.');
     } else if (a === 'filesSeen') {
       const shown = {};
       for (const c of S.vm.visible) { const t = (await Data.Cache.getRec('toc:' + c.id))?.v; if (t) shown[c.id] = Core.fileIndex(Core.flatten(t, 'file')); }
-      await Data.Prefs.update('seenFiles', {}, (saved) => ({ ...saved, ...shown })); announce('All files marked as seen.'); later();
+      await Data.Prefs.update('seenFiles', {}, (saved) => ({ ...saved, ...shown })); await refreshView();
+      focusPanel('nf'); announce('All files marked as seen.');
     }
   }
 
@@ -938,7 +958,7 @@ const UI = (() => {
     el.addEventListener('click', onClick);
     el.addEventListener('input', (e) => {
       painted.clear();
-      if (S.route.view === 'courses') CoursesView.onInput(e, S.vm, main);
+      if (S.route.view === 'courses') CoursesView.onInput(e, S.vm, main, announce);
       if (S.route.view === 'course') CourseView.onInput(e);
       if (S.route.view === 'settings') SettingsView.onInput(e.target);
     });
@@ -953,7 +973,7 @@ const UI = (() => {
         await Data.Prefs.set('singleKeyShortcuts', S.shortcuts);
       } else await SettingsView.onChange(e.target, refreshView);
     });
-    el.addEventListener('submit', (e) => SettingsView.onSubmit(e, refreshView));
+    el.addEventListener('submit', (e) => SettingsView.onSubmit(e, refreshView, announce));
     document.addEventListener('keydown', (e) => {
       if (Search.opened) { Search.onKey(e); return; }
       if (S.route.view === 'settings' && SettingsView.onKey(e, main, render)) return;

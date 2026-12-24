@@ -653,7 +653,7 @@ async function run() {
     assert.equal(await nameField.inputValue(), 'Alex Example');
     assert.equal(await manual.isChecked(), true);
     await reset.click(); await page.getByRole('button', { name: 'Reset now' }).click();
-    await page.getByText('Preferences reset.').waitFor();
+    await page.locator('main').getByText('Preferences reset.').waitFor();
     assert.equal(await nameField.inputValue(), '');
     assert.equal(await defaultMode.isChecked(), true);
     assert.ok(await page.evaluate(() => fixture.cache.getRec('courses')));
@@ -675,7 +675,7 @@ async function run() {
     await nav('#/calendar').click();
     await page.getByRole('button', { name: 'Today', exact: true }).click();
     await page.getByRole('button', { name: 'Next month' }).click();
-    const assignmentChip = page.locator('.cal-chip.deadline[title="Assignment 1"]');
+    const assignmentChip = page.locator('.cal-chip.deadline[title^="Assignment 1 · "]');
     await assignmentChip.waitFor();
     assert.equal(await dotColor(calendarDot), originalColor);
     await nav('#/courses').click();

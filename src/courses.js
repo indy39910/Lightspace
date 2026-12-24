@@ -71,11 +71,14 @@ const CoursesView = (() => {
       ${controls(course, sem, vm, true)}</div>`)).join('')}</div>`;
   }
 
-  function onInput(e, vm, main) {
+  function onInput(e, vm, main, announce) {
     if (e.target.dataset.a !== 'manage-search') return;
     query = e.target.value;
     menuId = null;
-    main.querySelector('.manage-sections').innerHTML = sections(vm);
+    const box = main.querySelector('.manage-sections');
+    box.innerHTML = sections(vm);
+    const count = box.querySelectorAll('.manage-card').length;
+    announce(count ? `${count} ${count === 1 ? 'course' : 'courses'}.` : 'No matching courses.');
   }
 
   function onToggle(el) {
@@ -120,7 +123,9 @@ const CoursesView = (() => {
       if (menuId === id) { closeMenu(main, true); return; }
       menuId = id;
       await repaint();
-      main.querySelector('.manage-menu button')?.focus();
+      const menu = main.querySelector('.manage-menu');
+      if (menu?.getBoundingClientRect().bottom > window.innerHeight) menu.classList.add('up');
+      menu?.querySelector('button').focus();
       return;
     }
     el.disabled = true;

@@ -31,7 +31,7 @@ const AnnouncementAttachments = (() => {
     const { preview } = view;
     view.root.innerHTML = `<div class="ph"><h3 id="attachment-heading">Attachments</h3>
       ${view.files.length > 1 ? `<button type="button" class="btn" data-a="c-attachment-zip" ${view.zipping ? 'aria-disabled="true"' : ''}>Download all (ZIP)</button>` : ''}</div>
-      ${view.zipStatus ? `<p class="sub" role="status">${esc(view.zipStatus)}</p>` : ''}
+      ${view.zipStatus ? `<p class="sub">${esc(view.zipStatus)}</p>` : ''}
       <div>${view.files.map((file) => {
         const id = esc(file.id), name = esc(file.name), size = displaySize(file.size);
         return `<div class="attachment-entry"><div class="attachment-row">
@@ -52,7 +52,7 @@ const AnnouncementAttachments = (() => {
     if (!preview) return;
     const box = view.root.querySelector('[data-attachment-body]');
     const { kind, url, text, file } = preview;
-    if (kind === 'loading') box.innerHTML = '<p class="sub" role="status">Loading preview…</p>';
+    if (kind === 'loading') box.innerHTML = '<p class="sub">Loading preview…</p>';
     if (kind === 'none') box.innerHTML = '<p class="sub">Preview unavailable for this file type. Use Download to open it.</p>';
     if (kind === 'pdf') box.innerHTML = `<iframe class="pv-frame" src="${esc(url)}" title="${esc(file.name)}"></iframe>`;
     if (kind === 'image') box.innerHTML = `<img src="${esc(url)}" alt="${esc(file.name)}">`;
@@ -77,7 +77,7 @@ const AnnouncementAttachments = (() => {
         preview.kind = kind;
       } else {
         const allowed = (kind === 'pdf' && type === 'application/pdf') ||
-          (kind === 'image' && type.startsWith('image/')) ||
+          (kind === 'image' && type.startsWith('image/') && !type.includes('svg')) || // an SVG opened from a blob: address can run scripts
           (kind === 'media' && /^(audio|video)\//.test(type));
         preview.kind = allowed ? kind : 'none';
         if (allowed && view.preview === preview) preview.url = URL.createObjectURL(blob);
@@ -88,7 +88,9 @@ const AnnouncementAttachments = (() => {
         view.errors.add(file.id);
       }
     }
-    if (!preview.controller.signal.aborted) paint(view);
+    if (preview.controller.signal.aborted) return;
+    paint(view);
+    view.announce(view.errors.has(file.id) ? `Couldn't load ${file.name}.` : `Preview of ${file.name} ${preview.kind === 'none' ? 'is unavailable' : 'opened'}.`);
   }
 
   async function download(view, file) {
@@ -122,13 +124,14 @@ const AnnouncementAttachments = (() => {
     } catch { view.zipStatus = "Couldn't create the ZIP. Try downloading the files individually."; }
     view.zipping = false;
     paint(view);
+    view.announce(view.zipStatus);
   }
 
-  function show(root, ou, news) {
+  function show(root, ou, news, announce) {
     if (!root || !news?.files?.length) { leave(); return; }
     if (active?.ou !== ou || active?.newsId !== news.id) leave();
     if (!active) active = { ou, newsId: news.id, errors: new Set(), downloading: new Set(), preview: null, zipping: false };
-    Object.assign(active, { root, title: news.title, href: news.href,
+    Object.assign(active, { root, announce, title: news.title, href: news.href,
       files: news.files.map((file) => ({ ...file, id: String(file.id), name: file.name || 'Attachment' })) });
     if (active.preview && !active.files.some((file) => file.id === active.preview.file.id)) closePreview(active);
     paint(active);

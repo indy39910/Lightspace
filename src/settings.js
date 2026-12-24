@@ -24,7 +24,7 @@ const SettingsView = (() => {
         <label for="preferred-name">What should Lightspace call you?</label>
         <div class="row-gap"><input id="preferred-name" type="text" value="${esc(draft ?? vm.displayName)}" maxlength="80" placeholder="${esc(vm.brightspaceName)}" aria-describedby="settings-name-help"><button class="btn" id="save-name" type="submit">Save name</button></div>
         <span id="settings-name-help" class="sub">${vm.brightspaceName ? 'Brightspace name: ' + esc(vm.brightspaceName) + '. ' : ''}Leave blank to use your Brightspace name.</span>
-        ${saved ? '<span class="sub" role="status">Saved</span>' : ''}
+        ${saved ? '<span class="sub">Saved</span>' : ''}
       </form></section>
       <section class="panel" aria-labelledby="settings-courses"><h2 id="settings-courses">Courses &amp; semesters</h2>
         <p class="sub">Move courses between semesters, hide courses from Lightspace, or pin them to the sidebar.</p>
@@ -40,7 +40,7 @@ const SettingsView = (() => {
         <div class="settings-actions"><span>Saved course data</span><button class="btn" data-a="settings-clear" aria-disabled="${!!syncing}">Clear and re-sync</button>
         <span>Your marks and preferences</span><button class="btn danger" data-a="settings-reset" aria-expanded="${showReset}" aria-disabled="${!!syncing}">Reset preferences</button></div>
         ${showReset ? '<div class="settings-confirm" role="group" aria-label="Confirm reset"><strong>Reset all Lightspace preferences?</strong><p class="sub">Your preferred name, course organisation, saved dates and read status will be cleared.</p><div class="row-gap"><button class="btn" data-a="settings-cancel">Cancel</button><button class="btn danger" data-a="settings-confirm">Reset now</button></div></div>' : ''}
-        ${notice ? `<p class="sub" role="status">${esc(notice)}</p>` : ''}</section>
+        ${notice ? `<p class="sub">${esc(notice)}</p>` : ''}</section>
       <section class="panel" aria-labelledby="settings-keys"><h2 id="settings-keys">Keyboard shortcuts</h2>
         <label class="sync-option"><input type="checkbox" data-a="settings-shortcuts" ${shortcuts ? 'checked' : ''}> Single-key shortcuts (/, G then H, G then C)</label>
         <dl class="settings-keys">${keys.map(([key, what]) => `<dt><kbd>${esc(key)}</kbd></dt><dd>${esc(what)}</dd>`).join('')}</dl></section>
@@ -56,13 +56,14 @@ const SettingsView = (() => {
     if (el.id === 'preferred-name') { draft = el.value; saved = false; }
   }
 
-  async function onSubmit(e, refresh) {
+  async function onSubmit(e, refresh, announce) {
     if (e.target.dataset.a !== 'settings-name') return;
     e.preventDefault();
     const field = e.target.querySelector('input');
     await Data.Prefs.set('displayName', field.value.trim());
     draft = null; saved = true;
     await refresh();
+    announce('Name saved.');
   }
 
   async function onChange(el, refresh) {
@@ -105,6 +106,7 @@ const SettingsView = (() => {
         await handlers.render();
       }
       focus(main, 'reset');
+      handlers.announce(notice);
     }
   }
 
