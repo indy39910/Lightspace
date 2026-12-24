@@ -16,7 +16,8 @@ const UI = (() => {
   @media(prefers-reduced-motion:reduce){.skel{animation:none!important} *{transition:none!important}}
   .h{font-family:"Space Grotesk",Inter,ui-sans-serif,system-ui,sans-serif;letter-spacing:-.01em}
   .app{display:flex;min-height:100vh}
-  .side{flex:0 0 272px;background:var(--side);border-right:1px solid var(--line);padding:20px 14px;display:flex;flex-direction:column;gap:14px;position:sticky;top:0;height:100vh;overflow:auto}
+  .side{flex:0 0 272px;background:var(--side);border-right:1px solid var(--line);padding:20px 14px 0;display:flex;flex-direction:column;gap:14px;position:sticky;top:0;height:100vh;overflow:auto;scroll-padding-bottom:130px}
+  .side>*{flex:none}
   .brand{display:flex;align-items:center;height:28px;padding:0 6px;color:var(--ink)} .brand-word{display:block;height:28px;width:auto}
   .lbl{font-size:12px;color:var(--mute);letter-spacing:.04em;text-transform:uppercase;font-weight:600;margin:0}
   .lbl.warn{color:var(--warn)} .lbl.bad{color:var(--bad)}
@@ -204,7 +205,8 @@ const UI = (() => {
   .navl:not(.primary) .crs{padding-block:4px}
   .crs .t small{font-size:12px;color:var(--mute)}
   .badge{font-size:12px;font-weight:600;color:var(--acc-ink);background:#DCEDEA;border-radius:999px;padding:1px 8px}
-  .foot{margin-top:auto;border-top:1px solid var(--line);padding:12px 10px 0;display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--mute)}
+  .foot{margin-top:auto;position:sticky;bottom:0;background:var(--side);border-top:1px solid var(--line);padding:12px 10px;display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--mute)}
+  @media(max-height:800px){.navl:not(.primary) .crs small{display:none}.navl .crs{min-height:40px}.foot{padding-block:6px;gap:0}}
   .foot .row{display:flex;align-items:center;justify-content:space-between;gap:8px}
   .btn{min-height:40px;padding:0 14px;border:1px solid var(--ctl);border-radius:9px;background:#fff;cursor:pointer;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
   .btn:hover{color:inherit;background:#FBFAF7} .btn[disabled],.btn[aria-disabled=true]:not(.done){opacity:.5;cursor:default}
@@ -216,6 +218,7 @@ const UI = (() => {
   .row-gap{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
   main{flex:1;min-width:0}
   .page{max-width:1160px;margin:0 auto;padding:28px 36px;display:flex;flex-direction:column;gap:26px}
+  .page.wide{max-width:none;margin:0}
   .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
   .page-head .outlook-link{min-height:44px;background:var(--card)}
   .page-head h1{margin:4px 0 0;font-size:28px;font-weight:600}
@@ -287,7 +290,7 @@ const UI = (() => {
   .tr:hover{background:#F1F0EB;color:inherit} .tr.sel{background:var(--acc-soft)}
   .tr .chev{flex:none;width:14px;color:var(--mute);font-size:11px}
   .tr .tt{flex:1;min-width:0;display:flex;flex-direction:column;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .tr .tt>span{overflow:hidden;text-overflow:ellipsis} .tr .tt b{font-weight:600;line-height:1.3} .tr .tt small{font-size:12px;color:var(--mute)}
+  .tr .tt>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;line-height:1.35} .tr .tt b{font-weight:600;line-height:1.3} .tr .tt small{font-size:12px;color:var(--mute)}
   .preview-pane{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px;padding:18px 24px;overflow:auto}
   .pv-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-start}
   .pv-head .btn.ghost{padding:0 6px;margin:0 -6px}
@@ -331,8 +334,9 @@ const UI = (() => {
   .settings-course select{appearance:none;padding-right:28px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%235B616E'/%3E%3C/svg%3E") no-repeat right 8px center}
   /* narrow windows and browser zoom */
   @media(max-width:900px){.side{flex-basis:208px;padding-inline:10px}.page,.course-inner{padding:20px 18px}.ch{padding-inline:18px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .cv{flex-direction:column;overflow:auto}.cv .tree-pane{flex:none;max-width:none;max-height:50vh;border-right:0;border-bottom:1px solid var(--line)}.cv .preview-pane{flex:none;overflow:visible}
+    .cv{position:relative;flex-direction:column;overflow:auto}.cv>*{position:relative}.settings-name .row-gap{flex-wrap:wrap}.cv .tree-pane{flex:none;max-width:none;max-height:50vh;border-right:0;border-bottom:1px solid var(--line)}.cv .preview-pane{flex:none;overflow:visible}
     .due .tt,.due-row .tt,.tr .tt>span,.file .n{white-space:normal}.cal-aside{grid-template-columns:minmax(0,1fr)!important}.side-search kbd{display:none}}
+  @media(max-width:800px){.cal-day .cal-chip b{display:none}}
   :root[data-lightspace-dark]{
     color-scheme:dark;
     --bg:#111418;--side:#171B20;--card:#1E242B;--line:#38424E;--line2:#2A333D;--ctl:#758394;
@@ -387,8 +391,10 @@ const UI = (() => {
     const [seen, seeded] = await Promise.all([Data.Prefs.get('seenNews', []), Data.Prefs.get('seededNews', [])]);
     const seeds = Core.seedSeenNews(newsByCourse, seen, seeded, Date.now() - 7 * 864e5);
     if (!seeds) return seen;
+    // Read marks first: if this stops halfway, the course is simply set up again next time.
+    const read = await Data.Prefs.update('seenNews', [], (saved) => [...new Set([...saved, ...seeds.seen])]);
     await Data.Prefs.update('seededNews', [], (saved) => [...new Set([...saved, ...seeds.seeded])]);
-    return Data.Prefs.update('seenNews', [], (saved) => [...new Set([...saved, ...seeds.seen])]);
+    return read;
   }
 
   // ---------- view model ----------

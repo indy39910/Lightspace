@@ -717,7 +717,7 @@ const Data = (() => {
       for (let i = 0; ; i++) {
         let r;
         try { r = await fetch(path, { credentials: 'include', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT) }); }
-        catch (e) { if (i < retries && e.name !== 'TimeoutError') { await sleep(500 * (i + 1)); continue; } throw new ApiError(0, path, 'network'); }
+        catch (e) { if (i < retries && e.name !== 'TimeoutError') { await sleep(500 * (i + 1)); continue; } throw e.name === 'TimeoutError' ? new ApiError(408, path, 'timeout') : new ApiError(0, path, 'network'); }
         if (atSignIn(r)) throw signedOutError(path);
         if ((r.status === 429 || r.status >= 500) && i < retries) { await sleep(800 * (i + 1)); continue; }
         if (!r.ok) throw new ApiError(r.status, path);
@@ -870,7 +870,7 @@ const Data = (() => {
   async function swr(key, maxAgeMs, fetcher, { force = false, grade = false, wait = true } = {}) {
     const c = await Cache.getRec(key);
     const cached = (stale = false) => c ? { value: c.v, at: c.at, stale, partial: !!c.partial } : { value: null, at: null, stale, error: failures.get(key) };
-    const fresh = c && !c.partial && (grade || policy === 'stale') && Date.now() - c.at < maxAgeMs;
+    const fresh = c && (grade || policy === 'stale') && Date.now() - c.at < (c.partial ? Math.min(maxAgeMs, 2 * MIN) : maxAgeMs);
     if (fresh && (grade || !force)) return cached();
     if (!force && (policy === 'manual' || (checked.has(key) && !inFlight.has(key)))) return cached();
     let job = inFlight.get(key);
@@ -961,7 +961,9 @@ const Data = (() => {
 
   /** Course file contents as a Blob. Shares the request limit until the last byte, and never mistakes the sign-in page for the file. */
   const file = (path) => run(async () => {
-    const r = await fetch(path, { credentials: 'include' });
+    // The time limit is for the first answer only: a large file may take as long as it needs.
+    const start = new AbortController(), timer = setTimeout(() => start.abort(), TIMEOUT);
+    const r = await fetch(path, { credentials: 'include', signal: start.signal }).finally(() => clearTimeout(timer));
     if (atSignIn(r)) throw signedOutError(path);
     if (!r.ok) throw new ApiError(r.status, path);
     return r.blob();
@@ -1265,7 +1267,7 @@ const AnnouncementAttachments = (() => {
           <button class="file hov" type="button" data-a="c-attachment-preview" data-id="${id}" aria-pressed="${preview?.file.id === file.id}">
             <span aria-hidden="true">${Kit.extBadge(extension(file.name))}</span><span><span class="n">${name}</span>${size ? `<small>${esc(size)}</small>` : ''}</span></button>
           <button type="button" class="btn" data-a="c-attachment-download" data-id="${id}" aria-label="Download ${name}" ${view.downloading.has(file.id) ? 'aria-disabled="true"' : ''}>Download</button></div>
-          ${view.errors.has(file.id) ? `<p class="note attachment-error" role="alert">Couldn't load this file. <a class="link" href="${esc(Kit.safeHref(view.href))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></p>` : ''}
+          ${view.errors.has(file.id) ? `<p class="note attachment-error">Couldn't load this file. <a class="link" href="${esc(Kit.safeHref(view.href))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></p>` : ''}
         </div>`;
       }).join('')}</div>
       ${preview ? `<div class="attachment-preview" role="region" aria-label="Attachment preview">
@@ -1326,7 +1328,7 @@ const AnnouncementAttachments = (() => {
     view.errors.delete(file.id);
     paint(view);
     try { Kit.saveBlob(await fetchFile(view, file), Kit.safeName(file.name)); }
-    catch { view.errors.add(file.id); }
+    catch { view.errors.add(file.id); view.announce(`Couldn't load ${file.name}.`); }
     finally { view.downloading.delete(file.id); paint(view); }
   }
 
@@ -1384,7 +1386,7 @@ const AnnouncementAttachments = (() => {
 const CourseView = (() => {
   const { esc } = Core;
   const st = { key: null, expanded: {}, sel: null, filter: '', chip: 'all', newsSel: null, dl: null, previewMarkup: null, markup: null, focusIdx: 0 };
-  let el = null, ctx = null, data = null, rendering = 0, gradeVisit = null, choosingFolder = false;
+  let el = null, ctx = null, data = null, rendering = 0, gradeVisit = null, choosingFolder = false, slow = {};
   const feedbackOpen = new Set();
   const assignmentFeedbackOpen = new Set();
 
@@ -1494,7 +1496,7 @@ const CourseView = (() => {
   const treeMessage = (d) => !d.tree ? "Couldn't read this course's content." : !d.tree.length ? 'No content in this course yet.' : st.rows.length ? '' : 'Nothing matches.';
 
   function contentShell(d) {
-    const chips = [['all', 'All'], ['pdf', 'PDFs'], ['sheet', 'Spreadsheets'], ['slides', 'Slides'], ['new', `New${d.newIds.size ? ` (${d.newIds.size})` : ''}`]];
+    const chips = [['all', 'All'], ['pdf', 'PDFs'], ['sheet', 'Sheets'], ['slides', 'Slides'], ['new', `New${d.newIds.size ? ` (${d.newIds.size})` : ''}`]];
     return `<div class="cv">
       <section class="tree-pane" aria-label="Course content">
         <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -1717,16 +1719,22 @@ const CourseView = (() => {
       return;
     }
     // Opening a course that isn't saved yet: don't leave the previous one on screen under the new address.
-    const slow = st.key === `${course.id}|${route.tab}` ? null : setTimeout(() => {
-      if (ticket !== rendering) return;
-      st.key = null;
-      el.innerHTML = `<div class="page" aria-busy="true"><h1 class="h" tabindex="-1">${esc(course.name)}</h1><div class="skel"></div><div class="skel"></div></div>`;
-    }, 150);
-    const d = await load(course, vm, route.tab).finally(() => clearTimeout(slow));
+    const key = `${course.id}|${route.tab}`;
+    if (st.key !== key && slow.key !== key) {
+      clearTimeout(slow.timer);
+      slow = { key, timer: setTimeout(() => {
+        const { view, ou, tab } = ctx.route;
+        if (view !== 'course' || `${ou}|${tab}` !== key || st.key === key) return;
+        st.key = null;
+        el.innerHTML = `<div class="page wide" aria-busy="true"><h1 class="h" tabindex="-1">${esc(course.name)}</h1><div class="skel"></div><div class="skel"></div></div>`;
+      }, 150) };
+    }
+    const d = await load(course, vm, route.tab);
     if (ticket !== rendering || c.route !== route) return;
+    clearTimeout(slow.timer); slow = {};
     const previous = data;
     data = d;
-    const tab = route.tab, key = `${course.id}|${tab}`;
+    const tab = route.tab;
     if (tab !== 'grades') gradeVisit = null;
     if (tab === 'content') {
       const want = c.route.sel || st.sel && st.key === key && st.sel || defaultSel(d);
@@ -1738,11 +1746,14 @@ const CourseView = (() => {
         const head = header(d);
         ctx.preserveFocus(el, () => { el.innerHTML = head + contentShell(d); });
         Object.assign(st, { key, previewMarkup: null, headMarkup: head, markup: null });
+        el.querySelector('#c-tree .sel')?.scrollIntoView({ block: 'nearest' });
       } else {
         paintHead(d);
         paintTree(d);
       }
       paintPreview(d);
+      // In a narrow or zoomed window the preview sits below the tree.
+      if (newlyOpened && previous?.course.id === course.id && matchMedia('(max-width:900px)').matches) el.querySelector('#c-preview').scrollIntoView({ block: 'start' });
       if (newlyOpened && selected?.kind === 'file') markFileSeen(d, selected);
     } else if (tab === 'news') {
       if (c.route.sel) st.newsSel = c.route.sel;
@@ -2107,7 +2118,7 @@ const CalendarView = (() => {
         return `<div class="cal-suggestion">${dot(info)}<div><a href="#/course/${item.ou}/news/${esc(item.sourceNewsId)}"><strong>${esc(item.title)}</strong></a><small><b>${esc(timing)}</b> · ${esc(info.course)}</small>
         <small>Matched "${esc(item.phrase)}"</small></div><button class="btn${added ? ' done' : ''}" data-a="cal-add" data-k="${i}" aria-pressed="${added}" aria-label="${added ? 'Added' : 'Add'} ${esc(item.title)}, ${esc(timing)}"${added ? ' title="Select to remove from Calendar"' : ''}>${added ? 'Added ✓' : 'Add'}</button></div>`;
       }).join('')}</section>` : ''}
-      <section class="panel" aria-label="Calendar courses"><h2 class="lbl">Courses</h2>${vm.visible.map((c) => `<label class="cal-filter"><input type="checkbox" data-a="cal-filter" data-k="${c.id}" aria-label="${esc(c.name)}" style="accent-color:${c.color}" ${filters.has(c.id) ? '' : 'checked'}><span>${esc(c.name)}</span><small>${((n) => n ? n + (n === 1 ? ' item' : ' items') : 'None')(items.filter((item) => item.ou === c.id && intersectsDays(item, ...counted)).length)}</small></label>`).join('')}
+      <section class="panel" aria-label="Calendar courses"><h2 class="lbl">Courses · ${ahead ? 'next 30 days' : esc(months.format(d))}</h2>${vm.visible.map((c) => `<label class="cal-filter"><input type="checkbox" data-a="cal-filter" data-k="${c.id}" aria-label="${esc(c.name)}" style="accent-color:${c.color}" ${filters.has(c.id) ? '' : 'checked'}><span>${esc(c.name)}</span><small>${((n) => n ? n + (n === 1 ? ' item' : ' items') : 'None')(items.filter((item) => item.ou === c.id && intersectsDays(item, ...counted)).length)}</small></label>`).join('')}
       <div class="cal-key"><span><i class="cal-chip deadline"></i>Deadline from Brightspace</span><span><i class="cal-chip window"></i>Quiz window</span><span><i class="cal-chip announcement"></i>Added from an announcement</span></div></section>
       </aside></div></div>`;
   }
@@ -2670,7 +2681,8 @@ const UI = (() => {
   @media(prefers-reduced-motion:reduce){.skel{animation:none!important} *{transition:none!important}}
   .h{font-family:"Space Grotesk",Inter,ui-sans-serif,system-ui,sans-serif;letter-spacing:-.01em}
   .app{display:flex;min-height:100vh}
-  .side{flex:0 0 272px;background:var(--side);border-right:1px solid var(--line);padding:20px 14px;display:flex;flex-direction:column;gap:14px;position:sticky;top:0;height:100vh;overflow:auto}
+  .side{flex:0 0 272px;background:var(--side);border-right:1px solid var(--line);padding:20px 14px 0;display:flex;flex-direction:column;gap:14px;position:sticky;top:0;height:100vh;overflow:auto;scroll-padding-bottom:130px}
+  .side>*{flex:none}
   .brand{display:flex;align-items:center;height:28px;padding:0 6px;color:var(--ink)} .brand-word{display:block;height:28px;width:auto}
   .lbl{font-size:12px;color:var(--mute);letter-spacing:.04em;text-transform:uppercase;font-weight:600;margin:0}
   .lbl.warn{color:var(--warn)} .lbl.bad{color:var(--bad)}
@@ -2858,7 +2870,8 @@ const UI = (() => {
   .navl:not(.primary) .crs{padding-block:4px}
   .crs .t small{font-size:12px;color:var(--mute)}
   .badge{font-size:12px;font-weight:600;color:var(--acc-ink);background:#DCEDEA;border-radius:999px;padding:1px 8px}
-  .foot{margin-top:auto;border-top:1px solid var(--line);padding:12px 10px 0;display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--mute)}
+  .foot{margin-top:auto;position:sticky;bottom:0;background:var(--side);border-top:1px solid var(--line);padding:12px 10px;display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--mute)}
+  @media(max-height:800px){.navl:not(.primary) .crs small{display:none}.navl .crs{min-height:40px}.foot{padding-block:6px;gap:0}}
   .foot .row{display:flex;align-items:center;justify-content:space-between;gap:8px}
   .btn{min-height:40px;padding:0 14px;border:1px solid var(--ctl);border-radius:9px;background:#fff;cursor:pointer;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
   .btn:hover{color:inherit;background:#FBFAF7} .btn[disabled],.btn[aria-disabled=true]:not(.done){opacity:.5;cursor:default}
@@ -2870,6 +2883,7 @@ const UI = (() => {
   .row-gap{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
   main{flex:1;min-width:0}
   .page{max-width:1160px;margin:0 auto;padding:28px 36px;display:flex;flex-direction:column;gap:26px}
+  .page.wide{max-width:none;margin:0}
   .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
   .page-head .outlook-link{min-height:44px;background:var(--card)}
   .page-head h1{margin:4px 0 0;font-size:28px;font-weight:600}
@@ -2941,7 +2955,7 @@ const UI = (() => {
   .tr:hover{background:#F1F0EB;color:inherit} .tr.sel{background:var(--acc-soft)}
   .tr .chev{flex:none;width:14px;color:var(--mute);font-size:11px}
   .tr .tt{flex:1;min-width:0;display:flex;flex-direction:column;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .tr .tt>span{overflow:hidden;text-overflow:ellipsis} .tr .tt b{font-weight:600;line-height:1.3} .tr .tt small{font-size:12px;color:var(--mute)}
+  .tr .tt>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;line-height:1.35} .tr .tt b{font-weight:600;line-height:1.3} .tr .tt small{font-size:12px;color:var(--mute)}
   .preview-pane{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px;padding:18px 24px;overflow:auto}
   .pv-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-start}
   .pv-head .btn.ghost{padding:0 6px;margin:0 -6px}
@@ -2985,8 +2999,9 @@ const UI = (() => {
   .settings-course select{appearance:none;padding-right:28px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%235B616E'/%3E%3C/svg%3E") no-repeat right 8px center}
   /* narrow windows and browser zoom */
   @media(max-width:900px){.side{flex-basis:208px;padding-inline:10px}.page,.course-inner{padding:20px 18px}.ch{padding-inline:18px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .cv{flex-direction:column;overflow:auto}.cv .tree-pane{flex:none;max-width:none;max-height:50vh;border-right:0;border-bottom:1px solid var(--line)}.cv .preview-pane{flex:none;overflow:visible}
+    .cv{position:relative;flex-direction:column;overflow:auto}.cv>*{position:relative}.settings-name .row-gap{flex-wrap:wrap}.cv .tree-pane{flex:none;max-width:none;max-height:50vh;border-right:0;border-bottom:1px solid var(--line)}.cv .preview-pane{flex:none;overflow:visible}
     .due .tt,.due-row .tt,.tr .tt>span,.file .n{white-space:normal}.cal-aside{grid-template-columns:minmax(0,1fr)!important}.side-search kbd{display:none}}
+  @media(max-width:800px){.cal-day .cal-chip b{display:none}}
   :root[data-lightspace-dark]{
     color-scheme:dark;
     --bg:#111418;--side:#171B20;--card:#1E242B;--line:#38424E;--line2:#2A333D;--ctl:#758394;
@@ -3041,8 +3056,10 @@ const UI = (() => {
     const [seen, seeded] = await Promise.all([Data.Prefs.get('seenNews', []), Data.Prefs.get('seededNews', [])]);
     const seeds = Core.seedSeenNews(newsByCourse, seen, seeded, Date.now() - 7 * 864e5);
     if (!seeds) return seen;
+    // Read marks first: if this stops halfway, the course is simply set up again next time.
+    const read = await Data.Prefs.update('seenNews', [], (saved) => [...new Set([...saved, ...seeds.seen])]);
     await Data.Prefs.update('seededNews', [], (saved) => [...new Set([...saved, ...seeds.seeded])]);
-    return Data.Prefs.update('seenNews', [], (saved) => [...new Set([...saved, ...seeds.seen])]);
+    return read;
   }
 
   // ---------- view model ----------

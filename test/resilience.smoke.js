@@ -78,7 +78,7 @@ async function run() {
       // Signing out shows on every page, and clears once Brightspace answers again.
       await fault(page, '.', 401);
       await page.evaluate(() => { location.hash = '#/calendar'; });
-      await page.getByRole('heading', { name: 'November 2026' }).waitFor();
+      await page.getByRole('heading', { name: 'November 2026', exact: true }).waitFor();
       await refresh(page);
       await page.getByText('Signed out of Brightspace').waitFor();
       await fault(page, '', null);
@@ -94,6 +94,14 @@ async function run() {
       await page.reload();
       await page.locator('section[aria-labelledby=due] .due').first().waitFor();
       await warning.waitFor();
+      await context.close();
+    }
+    { // One source that never answers is given up on, and the others still show.
+      const { context, page } = await open(`AbortSignal.timeout = (ms) => { const c = new AbortController(); setTimeout(() => c.abort(new DOMException('Too slow', 'TimeoutError')), 400); return c.signal; };
+        fixture.fault = (url) => url.includes('calendar/events') && 'hang';`);
+      await page.goto(URL_HOME + '#/');
+      await page.locator('section[aria-labelledby=due] .due').filter({ hasText: 'Assignment 1' }).waitFor();
+      await page.getByText(/didn't return every date/).waitFor();
       await context.close();
     }
     { // A link straight to a course: old announcements count as read, and a replaced attachment shows after Refresh.
@@ -157,7 +165,7 @@ async function run() {
       await context.close();
     }
     assert.deepEqual(errors, []);
-    console.log('Resilience passed: progressive first load, outages, sign-out and recovery, offline start, two tabs, duplicate file names, list position.');
+    console.log('Resilience passed: progressive first load, outages, hanging requests, sign-out and recovery, offline start, two tabs, duplicate file names, list position.');
   } finally { await browser.close(); }
 }
 

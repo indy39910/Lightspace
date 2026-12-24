@@ -36,7 +36,7 @@ const Data = (() => {
       for (let i = 0; ; i++) {
         let r;
         try { r = await fetch(path, { credentials: 'include', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT) }); }
-        catch (e) { if (i < retries && e.name !== 'TimeoutError') { await sleep(500 * (i + 1)); continue; } throw new ApiError(0, path, 'network'); }
+        catch (e) { if (i < retries && e.name !== 'TimeoutError') { await sleep(500 * (i + 1)); continue; } throw e.name === 'TimeoutError' ? new ApiError(408, path, 'timeout') : new ApiError(0, path, 'network'); }
         if (atSignIn(r)) throw signedOutError(path);
         if ((r.status === 429 || r.status >= 500) && i < retries) { await sleep(800 * (i + 1)); continue; }
         if (!r.ok) throw new ApiError(r.status, path);
@@ -189,7 +189,7 @@ const Data = (() => {
   async function swr(key, maxAgeMs, fetcher, { force = false, grade = false, wait = true } = {}) {
     const c = await Cache.getRec(key);
     const cached = (stale = false) => c ? { value: c.v, at: c.at, stale, partial: !!c.partial } : { value: null, at: null, stale, error: failures.get(key) };
-    const fresh = c && !c.partial && (grade || policy === 'stale') && Date.now() - c.at < maxAgeMs;
+    const fresh = c && (grade || policy === 'stale') && Date.now() - c.at < (c.partial ? Math.min(maxAgeMs, 2 * MIN) : maxAgeMs);
     if (fresh && (grade || !force)) return cached();
     if (!force && (policy === 'manual' || (checked.has(key) && !inFlight.has(key)))) return cached();
     let job = inFlight.get(key);
@@ -280,7 +280,9 @@ const Data = (() => {
 
   /** Course file contents as a Blob. Shares the request limit until the last byte, and never mistakes the sign-in page for the file. */
   const file = (path) => run(async () => {
-    const r = await fetch(path, { credentials: 'include' });
+    // The time limit is for the first answer only: a large file may take as long as it needs.
+    const start = new AbortController(), timer = setTimeout(() => start.abort(), TIMEOUT);
+    const r = await fetch(path, { credentials: 'include', signal: start.signal }).finally(() => clearTimeout(timer));
     if (atSignIn(r)) throw signedOutError(path);
     if (!r.ok) throw new ApiError(r.status, path);
     return r.blob();

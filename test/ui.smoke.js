@@ -313,7 +313,7 @@ async function run() {
     assert.equal(pdfDownload.suggestedFilename(), pdfName);
     assert.deepEqual(fs.readFileSync(await pdfDownload.path()), Buffer.from(sampleAttachments[0].binary, 'base64'));
     await attachmentPanel.getByRole('button', { name: /^Restricted sample/ }).click();
-    const errorsInAttachments = attachmentPanel.getByRole('alert');
+    const errorsInAttachments = attachmentPanel.locator('.attachment-error');
     await errorsInAttachments.getByText(/Couldn't load this file/).waitFor();
     assert.ok(await page.evaluate((url) => fixture.revoked.includes(url), imagePreview));
     const zipReady = page.waitForEvent('download');
@@ -326,7 +326,7 @@ async function run() {
     for (const file of sampleAttachments.slice(0, 2)) assert.deepEqual(entries.get(file.name), Buffer.from(file.binary, 'base64'));
     await attachmentPanel.getByText(/2 files could not be loaded/).waitFor();
     assert.equal(await errorsInAttachments.count(), 2);
-    assert.equal(await attachmentPanel.locator('.attachment-entry').filter({ hasText: 'Removed sample' }).getByRole('alert').count(), 1);
+    assert.equal(await attachmentPanel.locator('.attachment-entry').filter({ hasText: 'Removed sample' }).locator('.attachment-error').count(), 1);
     await pdfButton.click();
     await attachmentFrame.waitFor();
     const lastPreview = await attachmentFrame.getAttribute('src');

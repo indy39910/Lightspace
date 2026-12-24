@@ -2,7 +2,7 @@
 const CourseView = (() => {
   const { esc } = Core;
   const st = { key: null, expanded: {}, sel: null, filter: '', chip: 'all', newsSel: null, dl: null, previewMarkup: null, markup: null, focusIdx: 0 };
-  let el = null, ctx = null, data = null, rendering = 0, gradeVisit = null, choosingFolder = false;
+  let el = null, ctx = null, data = null, rendering = 0, gradeVisit = null, choosingFolder = false, slow = {};
   const feedbackOpen = new Set();
   const assignmentFeedbackOpen = new Set();
 
@@ -112,7 +112,7 @@ const CourseView = (() => {
   const treeMessage = (d) => !d.tree ? "Couldn't read this course's content." : !d.tree.length ? 'No content in this course yet.' : st.rows.length ? '' : 'Nothing matches.';
 
   function contentShell(d) {
-    const chips = [['all', 'All'], ['pdf', 'PDFs'], ['sheet', 'Spreadsheets'], ['slides', 'Slides'], ['new', `New${d.newIds.size ? ` (${d.newIds.size})` : ''}`]];
+    const chips = [['all', 'All'], ['pdf', 'PDFs'], ['sheet', 'Sheets'], ['slides', 'Slides'], ['new', `New${d.newIds.size ? ` (${d.newIds.size})` : ''}`]];
     return `<div class="cv">
       <section class="tree-pane" aria-label="Course content">
         <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -335,16 +335,22 @@ const CourseView = (() => {
       return;
     }
     // Opening a course that isn't saved yet: don't leave the previous one on screen under the new address.
-    const slow = st.key === `${course.id}|${route.tab}` ? null : setTimeout(() => {
-      if (ticket !== rendering) return;
-      st.key = null;
-      el.innerHTML = `<div class="page" aria-busy="true"><h1 class="h" tabindex="-1">${esc(course.name)}</h1><div class="skel"></div><div class="skel"></div></div>`;
-    }, 150);
-    const d = await load(course, vm, route.tab).finally(() => clearTimeout(slow));
+    const key = `${course.id}|${route.tab}`;
+    if (st.key !== key && slow.key !== key) {
+      clearTimeout(slow.timer);
+      slow = { key, timer: setTimeout(() => {
+        const { view, ou, tab } = ctx.route;
+        if (view !== 'course' || `${ou}|${tab}` !== key || st.key === key) return;
+        st.key = null;
+        el.innerHTML = `<div class="page wide" aria-busy="true"><h1 class="h" tabindex="-1">${esc(course.name)}</h1><div class="skel"></div><div class="skel"></div></div>`;
+      }, 150) };
+    }
+    const d = await load(course, vm, route.tab);
     if (ticket !== rendering || c.route !== route) return;
+    clearTimeout(slow.timer); slow = {};
     const previous = data;
     data = d;
-    const tab = route.tab, key = `${course.id}|${tab}`;
+    const tab = route.tab;
     if (tab !== 'grades') gradeVisit = null;
     if (tab === 'content') {
       const want = c.route.sel || st.sel && st.key === key && st.sel || defaultSel(d);
@@ -356,11 +362,14 @@ const CourseView = (() => {
         const head = header(d);
         ctx.preserveFocus(el, () => { el.innerHTML = head + contentShell(d); });
         Object.assign(st, { key, previewMarkup: null, headMarkup: head, markup: null });
+        el.querySelector('#c-tree .sel')?.scrollIntoView({ block: 'nearest' });
       } else {
         paintHead(d);
         paintTree(d);
       }
       paintPreview(d);
+      // In a narrow or zoomed window the preview sits below the tree.
+      if (newlyOpened && previous?.course.id === course.id && matchMedia('(max-width:900px)').matches) el.querySelector('#c-preview').scrollIntoView({ block: 'start' });
       if (newlyOpened && selected?.kind === 'file') markFileSeen(d, selected);
     } else if (tab === 'news') {
       if (c.route.sel) st.newsSel = c.route.sel;

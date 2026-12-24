@@ -31,7 +31,8 @@ function buildHarness() {
       window.fixture.calls.push({ url, method });
       if (method === 'GET' && url.startsWith('/content/enforced/')) return new Response('Synthetic file');
       if (method !== 'GET' || !url.startsWith('/d2l/api/')) throw new Error('Unexpected fixture request: ' + method + ' ' + url);
-      const fault = window.fixture.fault?.(url); // 'offline' or an HTTP status
+      const fault = window.fixture.fault?.(url); // 'offline', 'hang' (never answers) or an HTTP status
+      if (fault === 'hang') return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason)));
       if (fault === 'offline') throw new TypeError('Failed to fetch');
       let data = fault ? { statusCode: fault } : R[url];
       if (data === undefined) {
