@@ -1,6 +1,6 @@
 {
   "name": "lightspace",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "description": "Lightspace: an unofficial, read-only, faster front-end for NYP Brightspace, as a Tampermonkey userscript on the D2L API",
   "scripts": {

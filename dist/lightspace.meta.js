@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Lightspace — a lighter Brightspace
 // @namespace    https://github.com/indy39910
-// @version      0.5.0
+// @version      0.5.1
 // @description  A faster, cleaner front-end for NYP Brightspace, built on its own API. Unofficial and read-only. Open it at /d2l/home?lightspace
 // @author       indy39910
 // @license      MIT
