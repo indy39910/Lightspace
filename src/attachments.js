@@ -108,16 +108,12 @@ const AnnouncementAttachments = (() => {
     paint(view);
     const results = await Promise.allSettled(view.files.map(async (file) =>
       new Uint8Array(await (await fetchFile(view, file)).arrayBuffer())));
-    const entries = [], names = new Set();
+    const entries = [], names = Kit.uniquePaths(view.files.map((file) => Kit.safeName(file.name)));
     results.forEach((result, i) => {
       const file = view.files[i];
       if (result.status === 'rejected') { view.errors.add(file.id); return; }
       view.errors.delete(file.id);
-      const base = Kit.safeName(file.name);
-      let name = base;
-      for (let n = 2; names.has(name.toLowerCase()); n++) name = n + ' - ' + base;
-      names.add(name.toLowerCase());
-      entries.push({ name, data: result.value });
+      entries.push({ name: names[i], data: result.value });
     });
     const failed = view.files.length - entries.length;
     try {

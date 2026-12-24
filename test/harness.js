@@ -31,7 +31,9 @@ function buildHarness() {
       window.fixture.calls.push({ url, method });
       if (method === 'GET' && url.startsWith('/content/enforced/')) return new Response('Synthetic file');
       if (method !== 'GET' || !url.startsWith('/d2l/api/')) throw new Error('Unexpected fixture request: ' + method + ' ' + url);
-      let data = R[url];
+      const fault = window.fixture.fault?.(url); // 'offline' or an HTTP status
+      if (fault === 'offline') throw new TypeError('Failed to fetch');
+      let data = fault ? { statusCode: fault } : R[url];
       if (data === undefined) {
         const ids = url.split('orgUnitIdsCSV=')[1]?.split('&')[0]?.split(',');
         const forCourses = (feed) => ({ Objects: R[feed].Objects.filter((row) => ids?.includes(String(row.OrgUnitId))), Next: null });

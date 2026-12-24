@@ -437,3 +437,36 @@ test('grades: final shows when the call returns a value; categories gate points 
   assert.equal(g.final, 'A');
   assert.equal(C.releasedGrades([], [], [], null).final, null);
 });
+
+test('window deadlines that open on an earlier day do not read as a few hours', () => {
+  const at = '2026-12-01T02:00:00Z';
+  assert.equal(C.dueTime({ role: 'window', opensAt: '2026-11-29T00:00:00Z', at }), 'until 10:00');
+  assert.equal(C.dueTime({ role: 'window', opensAt: '2026-12-01T00:00:00Z', at }), '08:00–10:00');
+  assert.equal(C.dueTime({ role: 'due', at }), '10:00');
+  assert.equal(C.dueTime({ role: 'due', at, allDay: true }), 'All day');
+});
+
+test('Singapore dates match Intl across the day boundary and new year', () => {
+  const intl = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Singapore', year: 'numeric', month: '2-digit', day: '2-digit' });
+  for (const iso of ['2026-12-31T15:59:59Z', '2026-12-31T16:00:00Z', '2026-02-28T16:00:00Z', '2027-01-01T00:00:00+08:00']) {
+    assert.equal(C.dayKey(iso), intl.format(new Date(iso)));
+  }
+  assert.throws(() => C.dayKey('not a date'), RangeError);
+});
+
+test('each course sets its own announcement baseline once', () => {
+  const news = { 1: [{ id: 'old', at: '2026-11-01T00:00:00Z' }, { id: 'new', at: '2026-11-29T00:00:00Z' }], 2: [] };
+  const cutoff = Date.parse('2026-11-23T00:00:00Z');
+  const first = C.seedSeenNews(news, [], [], cutoff);
+  assert.deepEqual(first, { seen: ['old'], seeded: ['1', '2'] });
+  assert.equal(C.seedSeenNews(news, first.seen, first.seeded, cutoff), null);
+  // Upgrading: a course the student already read keeps its unread marks.
+  const upgrade = C.seedSeenNews({ 1: [{ id: 'read', at: '2026-11-01T00:00:00Z' }, { id: 'unread', at: '2026-11-02T00:00:00Z' }] }, ['read'], [], cutoff);
+  assert.deepEqual(upgrade.seen, ['read']);
+});
+
+test('CSV cells keep quoted commas, quotes and line breaks', () => {
+  assert.deepEqual(C.parseCSV('\uFEFFname,note\r\n"Tan, A","say ""hi"""\n\n"two\nlines",3'), [['name', 'note'], ['Tan, A', 'say "hi"'], ['two\nlines', '3']]);
+  assert.equal(C.parseCSV('a\nb\nc', 2).length, 2);
+  assert.deepEqual(C.parseCSV(''), []);
+});

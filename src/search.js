@@ -6,6 +6,7 @@ const Search = (() => {
   let dialog, input, list, loadBox, scopes, count, invoker, vm, route, navigate;
   let scope, index = [], matches = [], missing = [], active = 0, revision = 0;
   const loading = new Set();
+  const PER_GROUP = 25;
 
   function mount(root) {
     dialog = document.createElement('dialog');
@@ -97,9 +98,16 @@ const Search = (() => {
     const query = input.value.trim();
     const kindOrder = ['deadline', 'news', 'quiz', 'link', 'module', 'file'];
     const groupOf = (entry) => kindOrder.indexOf(entry.kind === 'link' ? 'quiz' : entry.kind);
-    matches = Core.rankSearch(index, query).map((entry, rank) => ({ entry, rank }))
+    const ranked = Core.rankSearch(index, query).map((entry, rank) => ({ entry, rank }))
       .sort((a, b) => groupOf(a.entry) - groupOf(b.entry) || a.rank - b.rank).map(({ entry }) => entry);
-    count.textContent = query ? matches.length + (matches.length === 1 ? ' result' : ' results') : '';
+    count.textContent = query ? ranked.length + (ranked.length === 1 ? ' result' : ' results') : '';
+    // Draw the best few of each kind: a one-letter search can match a thousand files.
+    const totals = new Map();
+    matches = ranked.filter((entry) => {
+      const label = groupLabels[entry.kind], n = (totals.get(label) || 0) + 1;
+      totals.set(label, n);
+      return n <= PER_GROUP;
+    });
     const groups = [];
     matches.forEach((entry, i) => {
       const label = groupLabels[entry.kind];
@@ -111,7 +119,7 @@ const Search = (() => {
         data-search="result" data-index="${i}">${badge}<span class="search-info"><strong>${Core.highlightSearch(entry.title, query)}</strong>
         <small><span class="dot" style="background:${entry.c.color}" aria-hidden="true"></span>${Core.highlightSearch(context, query)}${snippet ? ' · ' + Core.highlightSearch(snippet, query) : ''}</small></span><span class="search-enter">Enter to open</span></a>`);
     });
-    list.innerHTML = groups.map(({ label, rows }, i) => `<div role="group" aria-labelledby="search-group-${i}"><div class="search-group lbl" id="search-group-${i}">${label}</div>${rows.join('')}</div>`).join('');
+    list.innerHTML = groups.map(({ label, rows }, i) => `<div role="group" aria-labelledby="search-group-${i}"><div class="search-group lbl" id="search-group-${i}">${label}</div>${rows.join('')}${totals.get(label) > PER_GROUP ? `<p class="note search-more">${totals.get(label) - PER_GROUP} more. Add a word to narrow this down.</p>` : ''}</div>`).join('');
     input.setAttribute('aria-expanded', String(matches.length > 0));
     loadBox.innerHTML = `${query && !matches.length ? '<p class="empty">No matches in saved data.</p>' : ''}${missing.map((sem) => {
       const count = sem.courses.length;

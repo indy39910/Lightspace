@@ -127,16 +127,15 @@ const CoursesView = (() => {
     if (action === 'manage-move') {
       const target = el.dataset.k ?? el.value;
       if (vm.semesters.some((sem) => sem.key === target)) {
-        const overrides = { ...await Data.Prefs.get('semOverrides', {}) };
-        if (target === course.semester.key) delete overrides[id]; else overrides[id] = target;
-        await Data.Prefs.set('semOverrides', overrides);
+        await Data.Prefs.update('semOverrides', {}, (saved) => {
+          const { [id]: _, ...rest } = saved;
+          return target === course.semester.key ? rest : { ...rest, [id]: target };
+        });
         disclosures.set(target, true);
       }
     } else if (action === 'manage-hide' || action === 'manage-pin') {
       const pref = action === 'manage-hide' ? 'hiddenCourses' : 'pinned';
-      const ids = new Set(await Data.Prefs.get(pref, []));
-      if (ids.has(id)) ids.delete(id); else ids.add(id);
-      await Data.Prefs.set(pref, [...ids]);
+      await Data.Prefs.update(pref, [], (ids) => ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
     }
     menuId = null;
     await refresh();

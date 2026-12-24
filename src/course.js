@@ -1,7 +1,7 @@
 /* Lightspace course view: Content (tree + preview), Announcements, Due. Needs Core, Data, Kit. */
 const CourseView = (() => {
   const { esc } = Core;
-  const st = { key: null, expanded: {}, sel: null, filter: '', chip: 'all', newsSel: null, dueFilter: 'all', dl: null, previewMarkup: null, focusIdx: 0 };
+  const st = { key: null, expanded: {}, sel: null, filter: '', chip: 'all', newsSel: null, dl: null, previewMarkup: null, markup: null, focusIdx: 0 };
   let el = null, ctx = null, data = null, rendering = 0, gradeVisit = null, choosingFolder = false;
   const feedbackOpen = new Set();
   const assignmentFeedbackOpen = new Set();
@@ -9,19 +9,22 @@ const CourseView = (() => {
   // ---------- data for one course ----------
   async function load(course, vm, tab) {
     const ou = course.id;
-    const gradeRead = Data.grades(ou).catch(() => null);
-    const [t, n] = await Promise.all([Data.toc(ou).catch(() => null), Data.news(ou).catch(() => null)]);
+    // Wait only for what this tab shows. The rest fills in the tab counts when it arrives.
+    const read = (resource, id, need) => resource(id, { wait: tab === need }).catch(() => null);
     const sem = vm.sems.find((s) => s.courses.some((c) => c.id === ou));
-    let dl = []; try { dl = ((await Data.deadlines(sem)).value || []).filter((d) => d.ou === ou); } catch { /* shown as empty */ }
+    const [t, n, due, gradeRead] = await Promise.all([
+      read(Data.toc, ou, 'content'), read(Data.news, ou, 'news'), read(Data.deadlines, sem, 'due'), read(Data.grades, ou, 'grades')]);
+    const dl = (due?.value || []).filter((d) => Number(d.ou) === ou);
     const seenFiles = (await Data.Prefs.get('seenFiles', {}))[ou] || null;
     const seenNews = new Set(await Data.Prefs.get('seenNews', []));
     const done = new Set(await Data.Prefs.get('doneItems', []));
     const tree = t ? t.value : null;
     const bySelection = new Map(Core.flatten(tree || []).map((node) => [selectionFor(node), node]));
     const newIds = new Set(tree && seenFiles ? Core.diffFiles(seenFiles, Core.flatten(tree, 'file')).map((f) => f.id) : []);
-    const grades = tab === 'grades' ? (await gradeRead)?.value : (await Data.Cache.getRec(`grades:${ou}`))?.v;
+    const grades = gradeRead?.value;
     const seenGrades = (await Data.Prefs.get('seenGrades', {}))[ou];
-    return { course, sem, grades, seenGrades, tree, bySelection, at: t ? t.at : null, news: n?.value?.slice().sort((a, b) => (b.at || '').localeCompare(a.at || '')) || [],
+    return { course, sem, grades, seenGrades, tree, bySelection, at: t ? t.at : null, newsMissing: !n?.value, dueMissing: !due?.value, gradesMissing: !grades, datesIncomplete: Data.datesIncomplete(sem),
+      news: n?.value?.slice().sort((a, b) => (b.at || '').localeCompare(a.at || '')) || [],
       deadlines: dl, newIds, seenNews, done, week1: vm.week1, today: vm.today, seenFeedback: vm.seenFeedback,
       feedbackCounts: vm.feedbackBy[ou] || { items: 0, more: 0 } };
   }
@@ -69,7 +72,7 @@ const CourseView = (() => {
     return `<header class="ch">
       <div class="ch-top"><div><nav class="breadcrumb sub" aria-label="Breadcrumb"><ol><li><a class="link" href="#/">Home</a></li>${d.sem ? `<li>${esc(d.sem.label)}</li>` : ''}<li aria-current="page">${esc(c.code)}</li></ol></nav>
         <h1 class="h ch-title"><span class="dot" style="background:${c.color};width:12px;height:12px" aria-hidden="true"></span>${esc(c.name)}</h1></div>
-        <div class="row-gap">${d.at && Date.now() - d.at > 15 * 60 * 1000 ? `<span class="sub">Synced ${Kit.ago(d.at)}` : ''}
+        <div class="row-gap">${d.at && Date.now() - d.at > 15 * 60 * 1000 ? `<span class="sub">Synced ${Kit.ago(d.at)}</span>` : ''}
           <details class="course-download"><summary class="btn" id="course-download">Download… <span aria-hidden="true">▾</span></summary><div class="menu">
           <button data-a="c-zip-root">Download as ZIP</button>${Kit.canPickFolder() ? '<button data-a="c-folder-root">Save to folder…</button>' : ''}</div></details>
           <a class="btn ghost" href="${esc(Kit.safeHref(`/d2l/home/${c.id}`))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>
@@ -96,13 +99,13 @@ const CourseView = (() => {
       const positionAttrs = `aria-level="${r.depth + 1}" aria-setsize="${totals.get(parent)}" aria-posinset="${position}"`;
       if (n.kind === 'module') {
         const pill = r.current ? '<span class="pill warn">This week</span>' : r.next ? '<span class="pill">Next</span>' : '';
-        return `<button class="tr${sel ? ' sel' : ''}" role="treeitem" ${positionAttrs} aria-expanded="${r.open}" aria-selected="${sel}" data-a="c-mod" data-id="${n.id}" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad}px">
+        return `<button class="tr${sel ? ' sel' : ''}" role="treeitem" ${positionAttrs} aria-expanded="${r.open}" aria-selected="${sel}" data-a="c-mod" data-id="${esc(n.id)}" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad}px">
           <span class="chev" aria-hidden="true">${r.open ? '▾' : '▸'}</span><span class="tt"><b>${esc(Kit.cleanTitle(n.title))}</b>${n.start && n.end ? `<small>${esc(Kit.range(n.start, n.end))}</small>` : ''}</span>${pill}</button>`;
       }
       if (n.kind === 'link') return `<a class="tr" role="treeitem" ${positionAttrs} href="${esc(Kit.safeHref(n.href))}" target="_blank" rel="noopener" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad + 18}px">
-          <span class="ext" style="color:#5B616E;background:#EEECE6">${Kit.outGlyph}</span><span class="tt">${esc(n.title)}</span><span class="pill">Brightspace</span>${Kit.blankNote}</a>`;
-      return `<button class="tr${sel ? ' sel' : ''}" role="treeitem" ${positionAttrs} aria-selected="${sel}" data-a="c-file" data-id="${n.id}" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad + 18}px">
-        ${Kit.extBadge(n.ext)}<span class="tt">${esc(n.title)}</span>${r.isNew ? '<span class="pill ok">New</span>' : ''}</button>`;
+          ${Kit.linkBadge}<span class="tt"><span>${esc(n.title)}</span></span><span class="pill">Brightspace</span>${Kit.blankNote}</a>`;
+      return `<button class="tr${sel ? ' sel' : ''}" role="treeitem" ${positionAttrs} aria-selected="${sel}" data-a="c-file" data-id="${esc(n.id)}" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad + 18}px">
+        ${Kit.extBadge(n.ext)}<span class="tt"><span>${esc(n.title)}</span></span>${r.isNew ? '<span class="pill ok">New</span>' : ''}</button>`;
     }).join('');
   }
 
@@ -115,7 +118,7 @@ const CourseView = (() => {
         <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input id="c-filter" type="text" placeholder="Filter this course (/)" aria-label="Filter this course" value="${esc(st.filter)}"></label>
         <div class="chips" role="group" aria-label="Show">${chips.map(([k, l]) => `<button class="chip-b${st.chip === k ? ' on' : ''}" aria-pressed="${st.chip === k}" data-a="c-chip" data-k="${k}">${esc(l)}</button>`).join('')}</div>
-        <div id="c-tree" class="tree" role="tree" aria-label="Modules">${treeHTML(d)}</div>
+        <div id="c-tree" class="tree" role="tree" aria-label="Modules">${st.treeMarkup = treeHTML(d)}</div>
         <p class="empty" id="c-tree-status" ${treeMessage(d) ? '' : 'hidden'}>${esc(treeMessage(d))}</p>
         <p class="note">↑ ↓ move · ← → fold · Enter open · / filter</p>
       </section>
@@ -157,8 +160,8 @@ const CourseView = (() => {
           <div class="sub">${mod.start && mod.end ? esc(Kit.range(mod.start, mod.end)) + ' · ' : ''}${files.length} file${files.length === 1 ? '' : 's'}${links.length ? ` · ${links.length} link${links.length === 1 ? '' : 's'} to Brightspace` : ''}</div></div>
         <div class="row-gap">${files.length ? `<button class="btn pri" data-a="c-zip">Download as ZIP</button>${Kit.canPickFolder() ? `<button class="btn" data-a="c-folder">Save to folder…</button>` : ''}` : ''}</div></div>
         <div class="dlbar" hidden>${Kit.progressBar('File download')}<span class="sub"></span></div>
-        <div class="mod-list">${files.map((f) => `<button class="file hov" data-a="c-file" data-id="${f.id}">${Kit.extBadge(f.ext)}<span style="min-width:0;flex:1"><span class="n">${esc(f.title)}</span>${f.path.length > mod.path.length + 1 ? `<small>${esc(Kit.cleanTitle(f.path[f.path.length - 1]))}</small>` : ''}</span>${d.newIds.has(f.id) ? '<span class="pill ok">New</span>' : ''}</button>`).join('')}
-        ${links.map((l) => `<a class="file hov" href="${esc(Kit.safeHref(l.href))}" target="_blank" rel="noopener"><span class="ext" style="color:#5B616E;background:#EEECE6">${Kit.outGlyph}</span><span style="min-width:0;flex:1"><span class="n">${esc(l.title)}</span><small>Opens in Brightspace</small></span></a>`).join('')}
+        <div class="mod-list">${files.map((f) => `<button class="file hov" data-a="c-file" data-id="${esc(f.id)}">${Kit.extBadge(f.ext)}<span style="min-width:0;flex:1"><span class="n">${esc(f.title)}</span>${f.path.length > mod.path.length + 1 ? `<small>${esc(Kit.cleanTitle(f.path[f.path.length - 1]))}</small>` : ''}</span>${d.newIds.has(f.id) ? '<span class="pill ok">New</span>' : ''}</button>`).join('')}
+        ${links.map((l) => `<a class="file hov" href="${esc(Kit.safeHref(l.href))}" target="_blank" rel="noopener">${Kit.linkBadge}<span style="min-width:0;flex:1"><span class="n">${esc(l.title)}</span><small>Opens in Brightspace</small></span></a>`).join('')}
         ${!files.length && !links.length ? '<p class="empty">This module is empty.</p>' : ''}</div>`;
     }
     const f = item;
@@ -169,7 +172,7 @@ const CourseView = (() => {
       <div class="row-gap"><a class="btn pri" href="${esc(url)}" download>Download</a><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open in new tab${Kit.blankNote}</a></div></div>`;
     if (kind === 'pdf' || kind === 'page') return head + `<iframe class="pv-frame" src="${esc(url)}" title="${esc(f.title)}"></iframe>`;
     if (kind === 'image') return head + `<div class="pv-box"><img src="${esc(url)}" alt="${esc(f.title)}" style="max-width:100%;max-height:100%"></div>`;
-    if (kind === 'media') return head + `<div class="pv-box"><video src="${esc(url)}" controls style="max-width:100%;max-height:100%"></video></div>`;
+    if (kind === 'media') return head + `<div class="pv-box"><video src="${esc(url)}" controls aria-label="${esc(f.title)}" style="max-width:100%;max-height:100%"></video></div>`;
     if (kind === 'text') return head + `<div class="pv-box text" id="c-text"><span class="sub">Loading…</span></div>`;
     return head + `<div class="pv-box none">${Kit.extBadge(f.ext)}<b>No preview for ${esc((f.ext || 'this').toUpperCase())} files</b><span class="sub">Download it and open it in the right app.</span></div>`;
   }
@@ -177,9 +180,10 @@ const CourseView = (() => {
   async function fillText(f) {
     const box = el.querySelector('#c-text'); if (!box) return;
     try {
-      const r = await fetch(Kit.fileUrl(f), { credentials: 'include' }); const txt = (await r.text()).slice(0, 200000);
-      Kit.textPreviewInto(box, txt, f.ext);
-    } catch (e) { box.textContent = `Couldn't load the file (${e.message}).`; }
+      const blob = await (await Data.file(Kit.fileUrl(f))).blob();
+      Kit.textPreviewInto(box, await blob.slice(0, 200000).text(), f.ext);
+      if (blob.size > 200000) box.insertAdjacentHTML('beforeend', '<p class="note">Preview stops here. Download the file to see the rest.</p>');
+    } catch (e) { box.textContent = e.status === 401 ? 'Sign in to Brightspace again to see this file.' : "Couldn't load this file. Try Open in new tab."; }
   }
 
   function paintPreview(d, force) {
@@ -194,27 +198,30 @@ const CourseView = (() => {
   function paintTree(d) {
     const t = el.querySelector('#c-tree');
     if (!t) return;
-    ctx.preserveFocus(t, () => { t.innerHTML = treeHTML(d); }, () => (t.querySelector('[tabindex="0"]') || el.querySelector('#c-filter')).focus());
+    const markup = treeHTML(d);
+    const status = el.querySelector('#c-tree-status');
+    status.textContent = treeMessage(d);
+    status.hidden = !status.textContent;
+    if (markup === st.treeMarkup) return;
+    st.treeMarkup = markup;
+    ctx.preserveFocus(t, () => { t.innerHTML = markup; }, () => (t.querySelector('[tabindex="0"]') || el.querySelector('#c-filter')).focus());
     const row = document.activeElement;
     if (t.contains(row) && row.matches('[role=treeitem]')) {
       t.querySelector('[tabindex="0"]')?.setAttribute('tabindex', '-1');
       row.tabIndex = 0;
       st.focusIdx = Number(row.dataset.i);
     }
-    const status = el.querySelector('#c-tree-status');
-    status.textContent = treeMessage(d);
-    status.hidden = !status.textContent;
   }
 
   // ---------- announcements tab ----------
   function newsHTML(d) {
-    if (!d.news.length) return `<p class="empty" style="padding:24px">No announcements in this course.</p>`;
+    if (!d.news.length) return `<p class="empty" style="padding:24px 28px">${d.newsMissing ? "Couldn't load this course's announcements. Use Refresh to try again." : 'No announcements in this course.'}</p>`;
     const sel = d.news.find((n) => String(n.id) === String(st.newsSel)) || d.news[0];
     st.newsSel = sel.id;
     return `<div class="cv"><section class="tree-pane" aria-label="Announcement list">${d.news.map((n) => { const unseen = !d.seenNews.has(n.id);
-      return `<button class="ann hov${n.id === sel.id ? ' sel' : ''}" data-a="c-news" data-id="${n.id}" aria-current="${n.id === sel.id}"><span class="u" role="img" aria-label="${unseen ? 'Unread' : 'Seen'}" style="background:${unseen ? 'var(--acc)' : 'var(--ctl)'}"></span>
+      return `<button class="ann hov${n.id === sel.id ? ' sel' : ''}" data-a="c-news" data-id="${esc(n.id)}" aria-current="${n.id === sel.id}"><span class="u" role="img" aria-label="${unseen ? 'Unread' : 'Seen'}" style="background:${unseen ? 'var(--acc)' : 'var(--ctl)'}"></span>
         <span style="min-width:0;flex:1"><span style="display:flex;justify-content:space-between;gap:8px"><span style="font-weight:${unseen ? 600 : 500}">${esc(n.title)}</span><small class="sub" style="flex:none">${esc(Core.fmtDay(Core.dayKey(n.at)))}</small></span>
-        <span class="pv">${esc(n.text.slice(0, 180))}</span></span></button>`; }).join('')}</section>
+        <span class="pv">${esc(Kit.preview(n.text))}</span></span></button>`; }).join('')}</section>
       <article class="preview-pane reader" aria-label="Announcement"><div class="pv-head"><div><div class="sub">${esc(d.course.name)} · ${esc(Core.fmtDay(Core.dayKey(sel.at)))}</div><h2 class="h pv-title">${esc(sel.title)}</h2></div>
         <div class="row-gap"><a class="btn ghost" href="${esc(Kit.safeHref(sel.href))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>
         <div class="ann-html" id="c-ann"></div>
@@ -228,7 +235,7 @@ const CourseView = (() => {
     const pastAll = d.deadlines.filter((x) => x.day < d.today).reverse();
     let nextFeedbackId = 0;
     const row = (x) => {
-      const when = x.role === 'window' ? `${Core.timeSGT(x.opensAt)}–${Core.timeSGT(x.at)}` : Core.timeSGT(x.at);
+      const when = Core.dueTime(x);
       const what = x.role === 'window' ? 'Quiz window' : x.role === 'opens' ? 'Opens' : x.role === 'closes' ? 'Closes' : x.kind === 'quiz' ? 'Quiz due' : 'Due';
       const key = doneKey(x), done = d.done.has(key);
       const status = x.kind === 'assignment' && x.statusKnown ? (x.submitted ? '<span class="chip ok">Submitted ✓</span>' : '<span class="chip warn">Not submitted</span>')
@@ -246,7 +253,8 @@ const CourseView = (() => {
         ${detail}</div>`;
     };
     const block = (label, items, cls) => `<section class="due-group"><h2 class="lbl ${cls || ''}">${label} <span class="sub">· ${items.length}</span></h2>${items.length ? items.map(row).join('') : '<p class="empty">Nothing here.</p>'}</section>`;
-    return `<div class="course-inner due-wrap"><div class="panel">${g.past.length ? block('Past due date · not submitted', g.past, 'bad') : ''}${block('This week', g.week, 'warn')}${g.soon.length || !g.later.length ? block('Next 14 days', g.soon) : ''}${g.later.length ? block('Later', g.later) : ''}</div>
+    if (d.dueMissing) return `<div class="course-inner due-wrap"><div class="panel"><p class="empty">Couldn't load this course's dates. Use Refresh to try again.</p></div></div>`;
+    return `<div class="course-inner due-wrap">${d.datesIncomplete ? `<p class="banner" role="status">${Kit.INCOMPLETE}</p>` : ''}<div class="panel">${g.past.length ? block('Past due date · not submitted', g.past, 'bad') : ''}${block('This week', g.week, 'warn')}${g.soon.length || !g.later.length ? block('Next 14 days', g.soon) : ''}${g.later.length ? block('Later', g.later) : ''}</div>
       ${pastAll.length ? `<details class="panel" data-earlier${earlierOpen ? ' open' : ''}><summary class="lbl">Earlier this semester · ${pastAll.length}</summary>${pastAll.map(row).join('')}</details>` : ''}
       ${d.feedbackCounts.more ? `<div class="panel"><a class="link" href="${esc(Kit.safeHref(d.course.homeUrl))}" target="_blank" rel="noopener">${d.feedbackCounts.more} more in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a>
         <p class="note">Brightspace still counts feedback as unread until you open it there.</p></div>` : ''}
@@ -261,7 +269,7 @@ const CourseView = (() => {
 
   function gradesHTML(d) {
     const g = d.grades;
-    if (!g?.available) return '<div class="grades-wrap"><section class="panel"><h2>Grades aren’t available here</h2><p class="sub">Open the course in Brightspace to check its gradebook.</p></section></div>';
+    if (!g?.available) return `<div class="course-inner grades-wrap"><section class="panel"><h2>${d.gradesMissing ? "Couldn't load grades" : "Grades aren't available here"}</h2><p class="sub">${d.gradesMissing ? 'Use Refresh to try again, or open' : 'Open'} the course in Brightspace to check its gradebook.</p></section></div>`;
     const newIds = newGradeIds(d);
     const visible = [['points', 'Points'], ['weight', 'Weights']].filter(([key]) => g.rows.some((row) => row[key]));
     const rows = g.rows.map((row) => {
@@ -285,6 +293,35 @@ const CourseView = (() => {
       <p class="note">Grades as Brightspace displays them. ${visible.length ? esc(visible.map(([, label]) => label).join(' and ') + ' appear for items that allow them.') : 'Points and weights are hidden by the course.'}</p></div>`;
   }
 
+  /**
+   * Draw a whole tab, but only when something changed: background refreshes must not reset scrolling, previews or focus.
+   * `content` is untrusted text filled in by `fill`, compared here because it isn't part of the markup.
+   */
+  function paintAll(d, key, markup, content, fill, item = null) {
+    const next = markup + '\0' + content, h = st.key === key && el.querySelector('.ch');
+    if (h) paintHead(d);
+    if (h && st.markup === next) return;
+    const panes = h ? ['.tree-pane', '.course-inner', ...(st.item === item ? ['.preview-pane'] : [])] : [];
+    const tops = panes.map((pane) => [pane, el.querySelector(pane)?.scrollTop || 0]);
+    ctx.preserveFocus(el, () => {
+      const head = h ? el.querySelector('.ch') : null;
+      if (head) { while (head.nextSibling) head.nextSibling.remove(); head.insertAdjacentHTML('afterend', markup); }
+      else el.innerHTML = (st.headMarkup = header(d)) + markup;
+      fill();
+    });
+    for (const [pane, top] of tops) if (top) { const box = el.querySelector(pane); if (box) box.scrollTop = top; }
+    Object.assign(st, { key, item, markup: next });
+  }
+  function paintHead(d) {
+    const h = el.querySelector('.ch'), head = header(d);
+    if (!h || head === st.headMarkup) return;
+    ctx.preserveFocus(el, () => {
+      const open = h.querySelector('.course-download').open;
+      h.outerHTML = st.headMarkup = head;
+      el.querySelector('.course-download').open = open;
+    });
+  }
+
   async function render(main, vm, c) {
     el = main; ctx = c;
     const route = c.route, ticket = ++rendering;
@@ -303,61 +340,63 @@ const CourseView = (() => {
       st.sel = want;
       if (newlyOpened) revealSel(d, selected);
       if (st.key !== key || !el.querySelector('#c-tree')) {
-        ctx.preserveFocus(el, () => { el.innerHTML = header(d) + contentShell(d); }); st.key = key; st.previewMarkup = null;
+        const head = header(d);
+        ctx.preserveFocus(el, () => { el.innerHTML = head + contentShell(d); });
+        Object.assign(st, { key, previewMarkup: null, headMarkup: head, markup: null });
       } else {
-        const h = el.querySelector('.ch');
-        if (h) ctx.preserveFocus(el, () => {
-          const open = h.querySelector('.course-download').open;
-          h.outerHTML = header(d);
-          el.querySelector('.course-download').open = open;
-        });
+        paintHead(d);
         paintTree(d);
       }
       paintPreview(d);
       if (newlyOpened && selected?.kind === 'file') markFileSeen(d, selected);
     } else if (tab === 'news') {
       if (c.route.sel) st.newsSel = c.route.sel;
-      ctx.preserveFocus(el, () => {
-        el.innerHTML = header(d) + newsHTML(d); st.key = key;
-        const selected = d.news.find((n) => String(n.id) === String(st.newsSel));
-        const box = el.querySelector('#c-ann'); if (selected && box) { selected.html ? Kit.sanitizeInto(box, selected.html) : (box.textContent = selected.text); markNewsSeen(selected.id); }
+      const markup = newsHTML(d);
+      const selected = d.news.find((n) => String(n.id) === String(st.newsSel));
+      paintAll(d, key, markup, selected ? selected.html || selected.text : '', () => {
+        const box = el.querySelector('#c-ann'); if (selected && box) selected.html ? Kit.sanitizeInto(box, selected.html) : (box.textContent = selected.text);
         AnnouncementAttachments.show(el.querySelector('#c-attachments'), course.id, selected);
-      });
+      }, selected?.id);
+      if (selected) markNewsSeen(selected.id);
     } else if (tab === 'grades') {
       if (d.grades?.available && gradeVisit?.ou !== course.id) {
         gradeVisit = { ou: course.id, baseline: d.seenGrades || d.grades.rows.map((g) => g.id) };
       }
-      ctx.preserveFocus(el, () => { el.innerHTML = header(d) + gradesHTML(d); }); st.key = key;
-      if (d.grades?.available) {
-        const byId = new Map(d.grades.rows.map((g) => [g.id, g]));
+      const byId = new Map((d.grades?.rows || []).map((g) => [g.id, g]));
+      paintAll(d, key, gradesHTML(d), JSON.stringify([...byId.values()].map((g) => g.feedback)), () => {
         for (const box of el.querySelectorAll('[data-grade-feedback]')) {
           const { html, text } = byId.get(box.dataset.gradeFeedback).feedback;
           if (html) Kit.sanitizeInto(box, html); else box.textContent = text;
         }
+      });
+      if (d.grades?.available) {
         const ids = [...new Set([...(d.seenGrades || []), ...byId.keys()])];
         if (!d.seenGrades || ids.length !== d.seenGrades.length) {
-          const seen = await Data.Prefs.get('seenGrades', {});
-          await Data.Prefs.set('seenGrades', { ...seen, [course.id]: ids });
+          await Data.Prefs.update('seenGrades', {}, (seen) => ({ ...seen, [course.id]: [...new Set([...(seen[course.id] || []), ...ids])] }));
         }
       }
     } else {
       const earlierOpen = st.key === key && el.querySelector('[data-earlier]')?.open;
-      ctx.preserveFocus(el, () => { el.innerHTML = header(d) + dueHTML(d, earlierOpen); }); st.key = key;
       const byKey = new Map(d.deadlines.filter((item) => item.hasFeedback).map((item) => [doneKey(item), item]));
-      for (const box of el.querySelectorAll('[data-due-feedback]')) {
-        const item = byKey.get(box.dataset.dueFeedback);
-        if (item.feedbackHtml) Kit.sanitizeInto(box, item.feedbackHtml); else box.textContent = item.feedbackText;
-      }
+      paintAll(d, key, dueHTML(d, earlierOpen), JSON.stringify([...byKey.values()].map((item) => item.feedbackHtml || item.feedbackText)), () => {
+        for (const box of el.querySelectorAll('[data-due-feedback]')) {
+          const item = byKey.get(box.dataset.dueFeedback);
+          if (item.feedbackHtml) Kit.sanitizeInto(box, item.feedbackHtml); else box.textContent = item.feedbackText;
+        }
+      });
     }
   }
 
   async function markFileSeen(d, file) {
     if (!d.newIds.has(file.id)) return;
-    const idx = await Data.Prefs.get('seenFiles', {});
-    if (idx[d.course.id]) { idx[d.course.id][file.id] = file.modified || ''; await Data.Prefs.set('seenFiles', idx); }
+    const ou = d.course.id;
+    await Data.Prefs.update('seenFiles', {}, (seen) => seen[ou] ? { ...seen, [ou]: { ...seen[ou], [file.id]: file.modified || '' } } : seen);
+    ctx.refresh();
   }
   async function markNewsSeen(id) {
-    const seen = await Data.Prefs.get('seenNews', []); if (!seen.includes(id)) { seen.push(id); await Data.Prefs.set('seenNews', seen); ctx.refresh(); }
+    if ((await Data.Prefs.get('seenNews', [])).includes(id)) return;
+    await Data.Prefs.update('seenNews', [], (seen) => [...new Set([...seen, id])]);
+    ctx.refresh();
   }
 
   // ---------- downloads ----------
@@ -388,18 +427,18 @@ const CourseView = (() => {
       catch { return; }
       finally { choosingFolder = false; }
     }
-    const dl = st.dl = { key: sel, ou: d.course.id, done: 0, total: files.length, busy: true, msg: `Downloading ${files.length} files.` };
-    function progress() { paintDownload(); ctx.announce(dl.msg); }
-    progress();
+    const dl = st.dl = { key: sel, ou: d.course.id, done: 0, total: files.length, busy: true, msg: `Downloading ${files.length} ${files.length === 1 ? 'file' : 'files'}…` };
+    paintDownload(); ctx.announce(dl.msg);
+    const paths = Kit.uniquePaths(files.map((f) => Kit.filePath(f, base)));
     const entries = []; let fail = 0, skipped = 0, i = 0;
     const worker = async () => {
       while (i < files.length) {
-        const f = files[i++], path = Kit.filePath(f, base);
+        const path = paths[i], f = files[i++];
         try {
           if (dir && await Kit.existsIn(dir, path)) skipped++;
           else { const bytes = await Kit.fetchFile(f); if (dir) await Kit.writeIn(dir, path, bytes); else entries.push({ name: `${label}/${path}`, data: bytes }); }
         } catch { fail++; }
-        dl.done++; dl.msg = `${dl.done} of ${files.length} files${fail ? ` · ${fail} failed` : ''}`; progress();
+        dl.done++; dl.msg = `${dl.done} of ${files.length} files${fail ? ` · ${fail} failed` : ''}`; paintDownload();
       }
     };
     await Promise.all([worker(), worker(), worker()]);
@@ -407,7 +446,7 @@ const CourseView = (() => {
       if (!dir && entries.length) { entries.sort((a, b) => a.name.localeCompare(b.name)); Kit.saveBlob(Kit.makeZip(entries), `${label}.zip`); }
       dl.msg = `Done: ${files.length - fail - skipped} saved${skipped ? `, ${skipped} already there` : ''}${fail ? `, ${fail} failed` : ''}.`;
     } catch { dl.msg = 'Could not create the ZIP.'; }
-    dl.busy = false; progress();
+    dl.busy = false; paintDownload(); ctx.announce(dl.msg);
     setTimeout(() => { if (st.dl === dl) { st.dl = null; paintDownload(); } }, 6000);
   }
 
@@ -471,9 +510,8 @@ const CourseView = (() => {
       return true;
     }
     if (a === 'c-done') {
-      const k = t.dataset.k, done = await Data.Prefs.get('doneItems', []), i = done.indexOf(k);
-      i >= 0 ? done.splice(i, 1) : done.push(k); await Data.Prefs.set('doneItems', done);
-      ctx.announce(i >= 0 ? 'Marked as to do.' : 'Marked as done.'); ctx.refresh(); return true;
+      const k = t.dataset.k, done = await Data.Prefs.update('doneItems', [], (items) => items.includes(k) ? items.filter((x) => x !== k) : [...items, k]);
+      ctx.announce(done.includes(k) ? 'Marked as done.' : 'Marked as to do.'); ctx.refresh(); return true;
     }
     return false;
   }

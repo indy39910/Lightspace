@@ -1,6 +1,6 @@
 // Concatenate src/ into dist/lightspace.user.js (+ .meta.js, the header Tampermonkey checks for updates)
 const fs = require('fs');
-const pkg = { version: '0.5.1' };
+const pkg = require('./package.json'); // the one place the version is set
 const REPO = 'https://github.com/indy39910/lightspace';
 const icon = 'data:image/svg+xml;base64,' + Buffer.from(fs.readFileSync('docs/brand/lightspace-mark.svg', 'utf8')
   .replace(/<title>[\s\S]*?<\/title>\s*/, '')).toString('base64');
@@ -25,6 +25,6 @@ const header = `// ==UserScript==
 const files = ['core', 'data', 'kit', 'brand', 'attachments', 'course', 'calendar', 'search', 'courses', 'settings', 'ui', 'main'];
 const parts = files.map((f) => `// ---- src/${f}.js ----\n` + fs.readFileSync(`src/${f}.js`, 'utf8'));
 fs.mkdirSync('dist', { recursive: true });
-fs.writeFileSync('dist/lightspace.user.js', header + '(function () {\n\'use strict\';\n' + parts.join('\n') + '\n})();\n');
+fs.writeFileSync('dist/lightspace.user.js', header + '(function () {\n\'use strict\';\n' + parts.join('\n').replace("'__VERSION__'", `'${pkg.version}'`) + '\n})();\n');
 fs.writeFileSync('dist/lightspace.meta.js', header);
 console.log('built dist/lightspace.user.js', fs.statSync('dist/lightspace.user.js').size, 'bytes, version', pkg.version);

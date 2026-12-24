@@ -4,14 +4,11 @@ const Core = (() => {
   const DAY = 864e5;
 
   // ---------- dates (always shown in Singapore time) ----------
-  const partsSGT = (d) => {
-    const p = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' }).formatToParts(new Date(d));
-    const o = {}; for (const x of p) o[x.type] = x.value; return o;
-  };
+  // Singapore has been UTC+8 with no daylight saving since 1982, so a fixed offset is exact (and ~100x faster than Intl).
+  const isoSGT = (d) => new Date(new Date(d).getTime() + 8 * 36e5).toISOString();
   /** 'YYYY-MM-DD' of an instant, in SGT */
-  const dayKey = (d) => { const p = partsSGT(d); return `${p.year}-${p.month}-${p.day}`; };
-  const timeSGT = (d) => { const p = partsSGT(d); return `${p.hour}:${p.minute}`; };
+  const dayKey = (d) => isoSGT(d).slice(0, 10);
+  const timeSGT = (d) => isoSGT(d).slice(11, 16);
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   /** Days between two day keys (b - a) */
@@ -53,6 +50,13 @@ const Core = (() => {
     const n = daysBetween(today, k);
     if (n === 0) return 'today'; if (n === 1) return 'tomorrow'; if (n === -1) return 'yesterday';
     return n > 0 ? `in ${n} days` : `${-n} days ago`;
+  };
+
+  /** When something is due. A window that opened on an earlier day must not read as a few hours on its last day. */
+  const dueTime = (item) => {
+    if (item.allDay) return 'All day';
+    if (item.role !== 'window') return timeSGT(item.at);
+    return dayKey(item.opensAt) === dayKey(item.at) ? `${timeSGT(item.opensAt)}–${timeSGT(item.at)}` : `until ${timeSGT(item.at)}`;
   };
 
   // ---------- courses & semesters ----------
@@ -189,6 +193,23 @@ const Core = (() => {
     return files.filter((f) => !(f.id in prevIndex) || (f.modified && prevIndex[f.id] && f.modified > prevIndex[f.id]));
   };
   const fileIndex = (files) => Object.fromEntries(files.map((f) => [f.id, f.modified || '']));
+
+  /**
+   * The first time a course's announcements load, those before `cutoff` (ms) count as already read. Later ones stay unread.
+   * newsByCourse: { ou: [announcement] }. Returns new { seen, seeded } arrays, or null when every course is already set up.
+   */
+  const seedSeenNews = (newsByCourse, seen, seeded, cutoff) => {
+    const known = new Set(seeded), read = new Set(seen);
+    const fresh = Object.keys(newsByCourse).filter((ou) => !known.has(ou));
+    if (!fresh.length) return null;
+    for (const ou of fresh) {
+      known.add(ou);
+      // Courses read before this per-course record existed keep their unread marks.
+      if (newsByCourse[ou].some((n) => read.has(n.id))) continue;
+      for (const n of newsByCourse[ou]) if (Date.parse(n.at) < cutoff) read.add(n.id);
+    }
+    return { seen: [...read], seeded: [...known] };
+  };
 
   /**
    * Semester week 1 start (Monday day key), learned from modules whose titles carry both "Week N" and dates.
@@ -563,11 +584,17 @@ const Core = (() => {
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const searchWords = (text) => String(text || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
   const wordMatches = (word, term) => /^\d+$/.test(term) ? word === term : word.startsWith(term);
+  const indexedWords = new WeakMap(); // splitting every announcement again on each keystroke is the slow part
+  function wordsOf(entry) {
+    let words = indexedWords.get(entry);
+    if (!words) indexedWords.set(entry, words = { title: searchWords(entry.title), body: [...new Set(searchWords(entry.body))] });
+    return words;
+  }
   function rankSearch(entries, query) {
     const terms = [...new Set(searchWords(query))];
     if (!terms.length) return [];
     return entries.flatMap((entry) => {
-      const title = searchWords(entry.title), body = searchWords(entry.body);
+      const { title, body } = wordsOf(entry);
       const hits = terms.filter((term) => title.some((word) => wordMatches(word, term)));
       const missing = terms.filter((term) => !hits.includes(term));
       if (!missing.every((term) => body.some((word) => wordMatches(word, term)))) return [];
@@ -591,6 +618,25 @@ const Core = (() => {
     const end = Math.min(text.length, hit.index + 95);
     return (start ? '…' : '') + text.slice(start, end).trim() + (end < text.length ? '…' : '');
   }
+  /** CSV text -> rows of cells. Handles quoted commas, quotes and line breaks. Stops after `limit` rows. */
+  function parseCSV(text, limit = Infinity) {
+    const rows = [];
+    let row = [], cell = '', quoted = false;
+    const endRow = () => { row.push(cell); if (row.some(Boolean)) rows.push(row); row = []; cell = ''; };
+    const source = String(text || '').replace(/^\uFEFF/, '');
+    for (let i = 0; i < source.length && rows.length < limit; i++) {
+      const ch = source[i];
+      if (quoted) {
+        if (ch !== '"') cell += ch;
+        else if (source[i + 1] === '"') { cell += '"'; i++; } else quoted = false;
+      } else if (ch === '"' && !cell) quoted = true;
+      else if (ch === ',') { row.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && source[i + 1] === '\n') i++; endRow(); }
+      else cell += ch;
+    }
+    if (rows.length < limit && (cell || row.length)) endRow();
+    return rows;
+  }
   const NAMED = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—', hellip: '…', bull: '•', middot: '·', copy: '©', deg: '°' };
   const decodeEntities = (s) => String(s || '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
     if (e[0] === '#') { const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1)); return n === 160 ? ' ' : (n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m); }
@@ -603,7 +649,7 @@ const Core = (() => {
   /** A course is week-based if at least 3 of its modules are numbered "Week N". */
   const isWeekBased = (tree) => new Set(flatten(tree, 'module').filter((m) => m.week).map((m) => m.week)).size >= 3;
 
-  return { TZ, dayKey, timeSGT, daysBetween, addDays, weekStart, intersectsDays, releasedGrades, fmtDay, relDays, titleCase, parseSemester, parseCourseName, courseColor,
+  return { TZ, dayKey, timeSGT, dueTime, seedSeenNews, parseCSV, daysBetween, addDays, weekStart, intersectsDays, releasedGrades, fmtDay, relDays, titleCase, parseSemester, parseCourseName, courseColor,
     normalizeCourses, groupBySemester, currentSemester, parseWeek, extOf, normalizeToc, flatten, diffFiles, fileIndex, thisWeek,
     semesterWeek1, weekNumber, weekRange, recentFiles, pairWindows, findDatesInAnnouncements, calendarId, calendarICS, doneKey, feedbackCounts, nextAssessments, sinceLastVisit,
     entityKind, deepLink, normalizeEvent, normalizeMyItem, normalizeFolder, mergeDeadlines, groupDeadlines, esc, stripHtml, decodeEntities, dropLeadingTitle, isWeekBased,

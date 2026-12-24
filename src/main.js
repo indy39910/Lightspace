@@ -14,7 +14,9 @@
       const meta = document.createElement('meta'); meta.setAttribute('charset', 'utf-8');
       const vp = document.createElement('meta'); vp.name = 'viewport'; vp.content = 'width=device-width,initial-scale=1';
       const title = document.createElement('title'); title.textContent = 'Lightspace';
-      head.append(meta, vp, title);
+      const icon = document.createElement('link'); icon.rel = 'icon';
+      icon.href = 'data:image/svg+xml,' + encodeURIComponent(Brand.mark('', 'xmlns="http://www.w3.org/2000/svg"').replace(/currentColor/g, matchMedia('(prefers-color-scheme: dark)').matches ? '#F6F5F1' : '#16181D'));
+      head.append(meta, vp, title, icon);
       const root = document.createElement('div'); root.id = 'lightspace-root'; body.appendChild(root);
       return root;
     };

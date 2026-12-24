@@ -1,31 +1,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const path = require('node:path');
-const { chromium } = require('playwright-core');
 const { buildHarness } = require('./harness.js');
 const { sampleAttachments } = require('./fixtures.js');
-
-function storedZipEntries(zip) {
-  const entries = new Map();
-  let offset = 0;
-  while (zip.readUInt32LE(offset) === 0x04034b50) {
-    const size = zip.readUInt32LE(offset + 18);
-    const nameSize = zip.readUInt16LE(offset + 26);
-    const extra = zip.readUInt16LE(offset + 28);
-    const name = zip.toString('utf8', offset + 30, offset + 30 + nameSize);
-    const first = offset + 30 + nameSize + extra;
-    entries.set(name, zip.subarray(first, first + size));
-    offset = first + size;
-  }
-  return entries;
-}
-
-const chrome = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || [
-  path.join(process.env.PROGRAMFILES || '', 'Google/Chrome/Application/chrome.exe'),
-  path.join(process.env['PROGRAMFILES(X86)'] || '', 'Microsoft/Edge/Application/msedge.exe'),
-  '/usr/bin/chromium', '/usr/bin/google-chrome',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-].find((candidate) => fs.existsSync(candidate));
+const { launch, storedZipEntries } = require('./browser.js');
 
 async function saveColdManualMode(context, harness) {
   const cold = await context.newPage();
@@ -59,7 +36,7 @@ async function saveColdManualMode(context, harness) {
 async function run() {
   const html = fs.readFileSync(buildHarness(), 'utf8');
   const harness = 'https://lightspace.test/d2l/home';
-  const browser = await chromium.launch(chrome ? { executablePath: chrome } : {});
+  const browser = await launch();
   const context = await browser.newContext({ viewport: { width: 1440, height: 1024 }, acceptDownloads: true });
   const external = [];
   await context.route(/^https?:/, (request) => {
@@ -165,7 +142,7 @@ async function run() {
 
     await route('#/'); await heading('Good afternoon, Alex');
     await page.getByRole('button', { name: /Sample practice test guide/ }).click();
-    await page.getByRole('link', { name: /Read .* in full/ }).waitFor();
+    await page.getByRole('link', { name: /^Open in course: / }).waitFor();
     await focused('[data-a=news][aria-expanded=true]');
     await page.locator('.sem > button').click();
     await focused('#semester-options [aria-current=true]');
@@ -224,7 +201,15 @@ async function run() {
     const frameHandle = await iframe.elementHandle();
     const sideHandle = await nav('#/').elementHandle();
     await nav('#/').focus();
+    // A background update that changes nothing leaves the page alone. One that changes a badge redraws it and keeps focus.
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('lightspace:update', { detail: { key: 'test' } })));
+    await page.waitForTimeout(400);
+    assert.equal(await sideHandle.evaluate((link) => link.isConnected), true);
+    await page.evaluate(async () => {
+      const saved = (await fixture.cache.getRec('news:200112')).v;
+      await fixture.cache.setRec('news:200112', [...saved, { ...saved[0], id: 99, title: 'Late notice', text: '', at: '2026-11-30T05:00:00Z' }]);
+      window.dispatchEvent(new CustomEvent('lightspace:update', { detail: { key: 'news:200112' } }));
+    });
     await page.waitForFunction((oldLink) => !oldLink.isConnected, sideHandle);
     await focused('.side a[href="#/"]');
     await page.waitForFunction((frame) => frame === document.querySelector('#c-preview iframe'), frameHandle);
@@ -354,7 +339,7 @@ async function run() {
     await page.getByRole('link', { name: 'Grades', exact: true }).click();
     await page.getByRole('heading', { name: 'No grades released yet' }).waitFor();
     await route('#/course/200112/grades');
-    await page.getByRole('heading', { name: 'Grades aren’t available here' }).waitFor();
+    await page.getByRole('heading', { name: 'Grades aren\'t available here' }).waitFor();
     assert.equal(await page.locator('.tabs a[href$="/grades"]').count(), 0);
     await route('#/course/200120/content');
     await page.getByRole('link', { name: 'Grades · 2 new', exact: true }).click();
@@ -399,11 +384,16 @@ async function run() {
     await page.getByRole('region', { name: 'Selected day' }).getByText('Practice quiz').waitFor();
     const calendarSuggestions = page.getByRole('region', { name: 'Found in announcements' });
     await calendarSuggestions.getByText('Matched "this Friday, 2pm"', { exact: true }).waitFor();
-    await calendarSuggestions.getByText(/Week of Mon 23 Nov/).waitFor();
+    await calendarSuggestions.getByText(/Week of Mon 7 Dec/).waitFor();
     const rangeSuggestion = calendarSuggestions.locator('.cal-suggestion').filter({ hasText: 'Sample Assessment' });
     await rangeSuggestion.getByRole('button', { name: /^Add / }).click();
     await page.getByRole('button', { name: /^Added / }).waitFor();
-    await focused('[data-a=cal-add][aria-disabled=true]');
+    await focused('[data-a=cal-add][aria-pressed=true]');
+    await page.getByRole('button', { name: /^Added / }).click();
+    await page.getByRole('button', { name: /^Added / }).waitFor({ state: 'detached' });
+    await page.waitForFunction(async () => !Object.keys((await fixture.stored('pref:calendarAdds')).v).length);
+    await rangeSuggestion.getByRole('button', { name: /^Add / }).click();
+    await focused('[data-a=cal-add][aria-pressed=true]');
     await page.reload();
     await page.getByRole('button', { name: /^Added / }).waitFor();
     const added = page.getByRole('button', { name: /30 November.*Sample Assessment/ });
@@ -605,7 +595,7 @@ async function run() {
     const visitCalls = await courseCalls();
     assert.equal(visitCalls, 2);
     await page.getByRole('button', { name: /Sample practice test guide/ }).click();
-    await page.getByRole('link', { name: /Read .* in full/ }).waitFor();
+    await page.getByRole('link', { name: /^Open in course: / }).waitFor();
     await nav('#/settings').click(); await heading('Settings');
     await page.waitForFunction((n) => fixture.calls.filter(({ url }) => url.includes('/enrollments/')).length > n, visitCalls);
     assert.equal(await courseCalls(), visitCalls + 1);

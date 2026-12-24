@@ -1,8 +1,9 @@
 const SettingsView = (() => {
   const { esc } = Core;
+  const REPO = 'https://github.com/indy39910/lightspace';
   const frequencies = [
-    ['visit', 'Every visit', 'Checks once per resource each visit'],
-    ['stale', 'When older than 15 minutes', 'Default'],
+    ['visit', 'Every visit', 'Checks each time you open a page'],
+    ['stale', 'When older than 15 minutes', 'Recommended'],
     ['manual', 'Only on Refresh', 'You decide when to sync'],
   ];
   const keys = [['Ctrl K', 'Open Search'], ['/', 'Filter the content tree or open Search outside a course'],
@@ -33,7 +34,7 @@ const SettingsView = (() => {
         <div role="radiogroup" aria-label="Check Brightspace for changes"><div class="settings-shortcut-label">Check Brightspace for changes</div>
         ${frequencies.map(([id, label, description]) => `<label class="sync-option"><input type="radio" name="syncFrequency" value="${id}" data-a="settings-frequency" ${Data.policy === id ? 'checked' : ''}><span>${label}<small class="sub">${description}</small></span></label>`).join('')}</div>
         <div class="row-gap"><button class="btn pri" data-a="settings-sync" aria-disabled="${!!syncing}">Sync everything now</button>
-        <span class="sub">${syncing ? 'Syncing…' : error ? esc(error) : synced ? `Last full sync ${Kit.ago(synced.at)} · ${synced.count} courses${synced.seconds ? ` · ${synced.seconds}s` : ''}` : ''}</span></div></section>
+        <span class="sub">${syncing ? 'Syncing…' : error ? esc(error) : synced ? `Last full sync ${Kit.ago(synced.at)} · ${synced.count} ${synced.count === 1 ? 'course' : 'courses'}${synced.seconds ? ` · ${synced.seconds}s` : ''}` : ''}</span></div></section>
       <section class="panel" aria-labelledby="settings-data"><h2 id="settings-data">Data on this device</h2>
         <p class="sub">Lightspace saves course data in this browser so it opens quickly. File contents stay in Brightspace.</p>
         <div class="settings-actions"><span>Saved course data</span><button class="btn" data-a="settings-clear" aria-disabled="${!!syncing}">Clear and re-sync</button>
@@ -43,6 +44,10 @@ const SettingsView = (() => {
       <section class="panel" aria-labelledby="settings-keys"><h2 id="settings-keys">Keyboard shortcuts</h2>
         <label class="sync-option"><input type="checkbox" data-a="settings-shortcuts" ${shortcuts ? 'checked' : ''}> Single-key shortcuts (/, G then H, G then C)</label>
         <dl class="settings-keys">${keys.map(([key, what]) => `<dt><kbd>${esc(key)}</kbd></dt><dd>${esc(what)}</dd>`).join('')}</dl></section>
+      <section class="panel" aria-labelledby="settings-about"><h2 id="settings-about">About</h2>
+        <p class="sub">Lightspace ${esc(Kit.VERSION)}. Unofficial and read-only: it never submits, posts or changes anything in Brightspace. Not affiliated with Nanyang Polytechnic or D2L.</p>
+        <div class="row-gap"><a class="btn" href="${REPO}/releases" target="_blank" rel="noopener noreferrer">What's new ${Kit.outGlyph}<span class="sr-only"> (opens GitHub)</span></a>
+        <a class="btn" href="${REPO}/issues" target="_blank" rel="noopener noreferrer">Report a problem ${Kit.outGlyph}<span class="sr-only"> (opens GitHub)</span></a></div></section>
     </div>`;
   }
 
