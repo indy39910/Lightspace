@@ -68,7 +68,8 @@ async function run() {
       return [...root.querySelectorAll('button, a, input, select')].flatMap((control) => {
         if (!control.getClientRects().length || control.closest('.ann-html')) return [];
         const height = (control.closest('label') || control).getBoundingClientRect().height;
-        return height < 40 ? [`${control.tagName} ${control.textContent.trim() || control.getAttribute('aria-label') || control.id} (${height}px)`] : [];
+        return height < 39.9 ? [ // allows for rounding while a menu animates
+          `${control.tagName} ${control.textContent.trim() || control.getAttribute('aria-label') || control.id} (${height}px)`] : [];
       });
     });
     assert.deepEqual(small, [], 'Targets under 40 px on ' + name);
@@ -334,7 +335,7 @@ async function run() {
     const entries = storedZipEntries(fs.readFileSync(await zip.path()));
     assert.deepEqual([...entries.keys()], [pdfName, jpgName]);
     for (const file of sampleAttachments.slice(0, 2)) assert.deepEqual(entries.get(file.name), Buffer.from(file.binary, 'base64'));
-    await attachmentPanel.getByText(/2 files could not be loaded/).waitFor();
+    await attachmentPanel.getByText(/2 files couldn’t be loaded/).waitFor();
     assert.equal(await errorsInAttachments.count(), 2);
     assert.equal(await attachmentPanel.locator('.attachment-entry').filter({ hasText: 'Removed sample' }).locator('.attachment-error').count(), 1);
     await pdfButton.click();
@@ -669,17 +670,17 @@ async function run() {
     assert.ok(await page.evaluate(() => fixture.cache.getRec('courses')));
     assert.equal(await page.evaluate(() => fixture.cache.getRec('pref:semOverrides')), null);
     await nav('#/').click(); await heading('Good afternoon, Alex');
-    const dotColor = async (selector) => {
-      const color = await page.waitForFunction((selector) => {
+    const dotColor = async (selector, pseudo) => {
+      const color = await page.waitForFunction(([selector, pseudo]) => {
         const dot = document.querySelector(selector);
-        return dot && getComputedStyle(dot).backgroundColor;
-      }, selector);
+        return dot && getComputedStyle(dot, pseudo).backgroundColor;
+      }, [selector, pseudo]);
       return color.jsonValue();
     };
     const sidebarDot = '.side a[href="#/course/200111"] .dot';
     const homeDot = '.card[href^="#/course/200111"] .dot';
     const courseDot = '.manage-card[data-course="200111"] .dot';
-    const calendarDot = '.cal-day[data-k="2026-12-16"] .cal-chip.deadline .dot';
+    const calendarDot = '.cal-day[data-k="2026-12-16"] .cal-chip.deadline';
     const originalColor = await dotColor(sidebarDot);
     assert.equal(await dotColor(homeDot), originalColor);
     await nav('#/calendar').click();
@@ -687,7 +688,7 @@ async function run() {
     await page.getByRole('button', { name: 'Next month' }).click();
     const assignmentChip = page.locator('.cal-chip.deadline[title^="Assignment 1 · "]');
     await assignmentChip.waitFor();
-    assert.equal(await dotColor(calendarDot), originalColor);
+    assert.equal(await dotColor(calendarDot, '::before'), originalColor);
     await nav('#/courses').click();
     assert.equal(await dotColor(courseDot), originalColor);
     await options('Problem Solving with Calculus').click();
@@ -703,7 +704,7 @@ async function run() {
     await nav('#/calendar').click();
     await page.getByRole('button', { name: 'Next month' }).click();
     await assignmentChip.waitFor();
-    assert.equal(await dotColor(calendarDot), movedColor);
+    assert.equal(await dotColor(calendarDot, '::before'), movedColor);
     await checkView('course-colours');
     await nav('#/').click();
     assert.equal(await dotColor(homeDot), movedColor);

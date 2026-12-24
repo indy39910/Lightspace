@@ -26,7 +26,7 @@
 
 - **Dark mode** (`:root[data-lightspace-dark]`, at the end of the CSS) redefines the same tokens. Use tokens and new components work in both. Hard-coded light colours need a dark rule.
 - **Course colours:** an 8-colour palette (`Core.courseColor`), assigned in order within a semester. Dark mode brightens the dots with a filter.
-- **Type:** Inter, then the system UI font, at 14/1.45. Headings use Space Grotesk if installed, otherwise Inter. Never load web fonts.
+- **Type:** Inter if installed, then Segoe UI Variable (Windows 11) or Segoe UI, then the system font, at 14/1.45. Most students see Segoe UI, which has no medium weight, so don't rely on 500 alone to separate two things. Times, dates and counts use tabular figures. Headings use Space Grotesk if installed, otherwise Inter. Never load web fonts.
 - **Radii:** 12 for cards and panels, 9–10 for buttons and inputs, 7–8 for rows, 999 for pills.
 
 ## Components (all in `src/ui.js` CSS)
@@ -39,7 +39,10 @@
   - `.ann`: announcement row with unread dot.
   - `.due` (Home) and `.due-row` (course Due).
 - **Extension badges:** `Kit.extBadge(ext)` gives file-type labels, coloured by the `.ext--*` classes (PDF red, spreadsheets green, docs blue, slides orange, web and code indigo).
+- **Icons:** `Kit.icon(name, size)`: 24-unit grid, 2-unit round strokes, `currentColor`. `Kit.outGlyph` marks anything that leaves Lightspace.
+- **Motion:** 120–150 ms, for menus, dialogs, disclosure arrows and hover. Reduced motion turns it off, and changing theme skips it.
 - **Panels:** `.panel` with `.ph` (header row), `.lbl` (small caps label), `.empty` and `.note` for empty and footnote copy.
+- **Calendar chips:** one-day items show a course-coloured edge, the title (two lines) and the time. A day shows three at most, then “+2 more”; the day panel lists everything. Items over several days are bars.
 - **Filter chips:** `.chip-b` / `.chip-b.on` (black when on).
 
 ## Layout
@@ -47,7 +50,8 @@
 - **Course URLs:** `#/course/{ou}/{content|news|due|grades}/{m:id|f:id|newsId}`. Every view has a link, so Back works and items can be bookmarked.
 
 ## States
-- **Loading:** `.skel` where the content will be, only while a request is running.
+- **Loading:** `Kit.skelRows(count, rowHeight)` with the real row height, so nothing moves when the content arrives. Only while a request is running. First-visit progress is a toast (`.sync-toast`), so it doesn't push the page down.
+- **Render error:** "This page didn't load", with a way to reload, go to Brightspace or report it (`showFailure` in `ui.js`).
 - **Failed:** say what is missing and what to do: "Deadlines aren't loaded. Use Refresh to try again." Never show an empty state ("Nothing due") for data that didn't load.
 - **Partly failed:** show the saved items with `Kit.INCOMPLETE`.
 - **Signed out:** a banner on Home, and an alert above Refresh in the sidebar on every view.

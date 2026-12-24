@@ -23,7 +23,7 @@ Lightspace is a faster, cleaner front-end for **NYP Brightspace**. It's a Tamper
   - Test dates detected in announcements. You choose which to add, you can remove them again, and they're always labelled as found in an announcement.
   - Export to `.ics`.
 - **Search (Ctrl K):** deadlines, announcements, quizzes, modules and files, across one course, a semester or everything. It searches saved data only.
-- **Light and dark:** switch in **Settings → Appearance**.
+- **Light and dark:** choose either, or match your device, in **Settings → Appearance**.
 - **Fast:** data is saved in your browser, so it opens instantly and refreshes in the background (at most 4 requests at a time, no polling). If Brightspace is down, you keep the saved copy, and Lightspace tells you when it may be out of date.
 
 | Course content | Announcements and attachments | Calendar |
@@ -78,6 +78,7 @@ npm run smoke        # headless UI tests against fixtures: everyday use, then ou
 npm run build        # src/* -> dist/lightspace.user.js (+ .meta.js)
 npm run smoke:dist   # the built userscript, checked for GET-only requests to one host
 npm run ci           # all of the above
+BROWSER=firefox npm run smoke   # the same in Firefox (once: npx playwright-core install firefox)
 npm run harness      # test/harness.html: the real UI on fixture data, no network
 npm run screenshots  # regenerates docs/screenshots from made-up data
 ```

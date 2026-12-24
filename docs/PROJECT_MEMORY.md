@@ -67,7 +67,9 @@ A running log of decisions, findings and fixed bugs, so any agent can pick up wh
   - **HTML files preview in an unsandboxed iframe on purpose.** A sandbox without `allow-same-origin` would block the page's own images and styles, which need the session cookie. Brightspace shows the same files on the same origin.
   - **SVG attachments don't preview**, because an SVG opened from a `blob:` address can run scripts.
   - **Controls are 40–52px.** Raising every 40px button to 44px was considered and left out: WCAG AA doesn't need it, and the views are dense on purpose.
-  - **NYP printer booking isn't in 1.0.** It submits a booking, which breaks the read-only rule.
+  - **NYP printer booking will be its own project** (Indy's decision). It submits bookings, and Lightspace only reads.
+  - **Appearance** is Light, Dark or Match my device. The setting keeps its old name, `pref:darkMode` (false, true or 'system'), so earlier choices carry over.
+  - **Tested in Firefox and with Segoe-width type** as well as Chrome with Inter. CI runs both browsers.
 
 ## Findings (from a real student account, anonymised)
 - **API versions:** LE 1.100, LP 1.64.
@@ -88,6 +90,9 @@ A running log of decisions, findings and fixed bugs, so any agent can pick up wh
 - **2026-12-25 Deadlines wiped by a failed refresh:** each source's `.catch(() => [])` saved an empty list over good data, and Home said "Nothing due". Grades had the same fault.
 - **2026-12-25 "Signed out" never cleared:** the flag was set once and never reset. Any successful request now clears it.
 - **2026-12-25 Announcement list jumped to the top:** opening an item rebuilt the whole tab. `paintAll` keeps scroll positions.
+- **2026-12-25 One bad date froze Home:** an announcement without a valid date threw while drawing, which left the loading placeholders up for good.
+- **2026-12-25 Sync sometimes never started:** if data landed while the app was starting, the first rebuild was overtaken and returned early, so quizzes and feedback counts weren't fetched. `refreshView` now waits for the newest rebuild.
+- **2026-12-25 A tab left open overnight** kept showing yesterday as today. `watchClock` moves it on.
 - **2026-12-25 Quiz windows read as one day:** a window opening on an earlier day showed "08:00–10:00" on its last day. `Core.dueTime` now says "until 10:00".
 
 ## Open questions

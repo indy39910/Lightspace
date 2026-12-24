@@ -16,8 +16,10 @@
 1. Merge to `main` first. A tag made before the merge points at the old commit, and the Release workflow then fails its version check.
 2. Tag that commit `vX.Y.Z` (with the `v`). The workflow tests, builds, uses `docs/release-notes/vX.Y.Z.md`, and attaches the two files Tampermonkey needs.
 
+## Decided: not part of Lightspace
+- **NYP printer booking** (`codex/nyp-beta`) will be its own project (Indy, 25 Dec 2026). It submits bookings, and Lightspace only reads. Don't merge that branch here.
+
 ## Known gaps (don't start these without asking)
-- **NYP printer booking** (`codex/nyp-beta`): left out of 1.0. It drives a booking form, which conflicts with rule 1 (read-only) and with what the README promises. It needs a decision on scope before it can merge.
 - Discussions (read-only list).
 - "Update my folder" across a whole semester.
 - "New" markers for grade comments.

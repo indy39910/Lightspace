@@ -41,14 +41,14 @@ const CourseView = (() => {
   function visibleRows(d) {
     const ex = expandedSet(d.course.id), q = st.filter.trim().toLowerCase(), chip = st.chip;
     const tw = Core.thisWeek(d.tree, d.today, d.week1);
-    const fileOk = (f) => (!q || f.title.toLowerCase().includes(q)) &&
+    const fileOk = (f) => (!q || (f.title || '').toLowerCase().includes(q)) &&
       (chip === 'all' || (chip === 'new' ? d.newIds.has(f.id) : f.kind === 'file' && Kit.family(f.ext) === chip));
     const filtering = !!q || chip !== 'all';
     const rows = [];
     const has = (n) => n.kind === 'module' ? n.children.some(has) : fileOk(n);
     const walk = (nodes, depth) => {
       for (const n of nodes) {
-        if (filtering && !has(n) && !(n.kind === 'module' && q && n.title.toLowerCase().includes(q))) continue;
+        if (filtering && !has(n) && !(n.kind === 'module' && q && (n.title || '').toLowerCase().includes(q))) continue;
         if (n.kind === 'module') {
           const open = filtering || ex.has(String(n.id));
           rows.push({ n, depth, open, current: tw.current && tw.current.id === n.id, next: tw.next && tw.next.id === n.id });
@@ -102,9 +102,9 @@ const CourseView = (() => {
         return `<button class="tr${sel ? ' sel' : ''}" role="treeitem" ${positionAttrs} aria-expanded="${r.open}" aria-selected="${sel}" data-a="c-mod" data-id="${esc(n.id)}" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad}px">
           <span class="chev">${Kit.icon('right')}</span><span class="tt"><b>${esc(Kit.cleanTitle(n.title))}</b>${n.start && n.end ? `<small>${esc(Kit.range(n.start, n.end))}</small>` : ''}</span>${pill}</button>`;
       }
-      if (n.kind === 'link') return `<a class="tr" role="treeitem" ${positionAttrs} href="${esc(Kit.safeHref(n.href))}" target="_blank" rel="noopener" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad + 18}px">
+      if (n.kind === 'link') return `<a class="tr" role="treeitem" ${positionAttrs} href="${esc(Kit.safeHref(n.href))}" target="_blank" rel="noopener" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad + 22}px">
           ${Kit.linkBadge}<span class="tt"><span>${esc(n.title)}</span></span><span class="pill">Brightspace</span>${Kit.blankNote}</a>`;
-      return `<button class="tr${sel ? ' sel' : ''}" role="treeitem" ${positionAttrs} aria-selected="${sel}" data-a="c-file" data-id="${esc(n.id)}" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad + 18}px">
+      return `<button class="tr${sel ? ' sel' : ''}" role="treeitem" ${positionAttrs} aria-selected="${sel}" data-a="c-file" data-id="${esc(n.id)}" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad + 22}px">
         ${Kit.extBadge(n.ext)}<span class="tt"><span>${esc(n.title)}</span></span>${r.isNew ? '<span class="pill ok">New</span>' : ''}</button>`;
     }).join('');
   }
@@ -236,8 +236,6 @@ const CourseView = (() => {
     const pastAll = d.deadlines.filter((x) => x.day < d.today).reverse();
     let nextFeedbackId = 0;
     const row = (x) => {
-      const when = Core.dueTime(x);
-      const what = x.role === 'window' ? 'Quiz window' : x.role === 'opens' ? 'Opens' : x.role === 'closes' ? 'Closes' : x.kind === 'quiz' ? 'Quiz due' : 'Due';
       const key = doneKey(x), done = d.done.has(key);
       const status = x.kind === 'assignment' && x.statusKnown ? (x.submitted ? `<span class="chip ok">Submitted ${Kit.icon('check', 12)}</span>` : '<span class="chip warn">Not submitted</span>')
         : `<button class="btn sm${done ? ' done' : ''}" data-a="c-done" data-k="${esc(doneKey(x))}" aria-pressed="${done}" aria-label="${done ? 'Done' : 'Mark done'}: ${esc(x.title)}">${done ? 'Done ' + Kit.icon('check') : 'Mark done'}</button>`;
@@ -249,7 +247,7 @@ const CourseView = (() => {
       const detail = hasFeedback ? `<div class="feedback-detail" id="${id}"${open ? '' : ' hidden'}>
         ${open && (x.feedbackHtml || x.feedbackText) ? `<div data-due-feedback="${esc(key)}"></div>` : '<p class="sub">No written feedback is available here.</p>'}</div>` : '';
       return `<div class="due-row"><div class="date"><span>${esc(Core.fmtDay(x.day).split(' ')[2])}</span><b class="h">${esc(Core.fmtDay(x.day).split(' ')[1])}</b></div>
-        <div style="min-width:0"><div class="tt" title="${esc(x.title)}">${esc(x.title)}${hasFeedback && !d.seenFeedback.has(key) ? ' <span class="pill ok">New</span>' : ''}</div><div class="sub">${esc(what)} · ${esc(when)} · ${esc(Core.relDays(d.today, x.day))}</div>${feedback}</div>
+        <div style="min-width:0"><div class="tt" title="${esc(x.title)}">${esc(x.title)}${hasFeedback && !d.seenFeedback.has(key) ? ' <span class="pill ok">New</span>' : ''}</div><div class="sub">${esc(Core.dueLabel(x))} · ${esc(Core.relDays(d.today, x.day))}</div>${feedback}</div>
         <div class="due-actions">${status}<a class="link" href="${esc(Kit.safeHref(x.href))}" target="_blank" rel="noopener" aria-label="Open ${esc(x.title)} in Brightspace">Open ${Kit.outGlyph}${Kit.blankNote}</a></div>
         ${detail}</div>`;
     };

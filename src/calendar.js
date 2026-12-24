@@ -20,6 +20,7 @@ const CalendarView = (() => {
   // https://www.mom.gov.sg/newsroom/press-releases/2026/0618-public-holidays-for-2027
   let month, selected, mode = 'month', model;
   const filters = new Set();
+  const MAX_CHIPS = 3;
 
   const monthOf = (day) => day.slice(0, 7) + '-01';
   const endDay = (item) => item.end || item.day || Core.dayKey(item.at);
@@ -80,13 +81,15 @@ const CalendarView = (() => {
         const key = addDays(monday, i), day = date(key);
         const data = inWeek.filter((item) => item.first <= key && item.last >= key);
         const label = [fullDay.format(day), holidays[key], ...(data.length ? data.map((item) => `${item.title} ${itemTime(item)} (${item.course})`) : ['Nothing scheduled'])].filter(Boolean).join(', ');
-        const chips = data.filter((item) => item.first === item.last).map((item) => {
+        const single = data.filter((item) => item.first === item.last);
+        const shown = single.length > MAX_CHIPS ? single.slice(0, MAX_CHIPS - 1) : single; // the day panel lists them all
+        const chips = shown.map((item) => {
           const time = item.time ? 'Due ' + item.time : item.sourceNewsId != null ? '' : itemTime(item).trim();
           const label = esc(time).replace(/^Due /, '<span class="cal-verb">Due </span>');
-          return `<span class="cal-chip ${itemType(item)}" title="${esc(item.title + ' · ' + item.course)}" style="--course-color:${item.color}">${dot(item)}${time ? `<b>${label}</b>` : ''}</span>`;
-        }).join('');
+          return `<span class="cal-chip ${itemType(item)}" title="${esc(item.title + ' · ' + item.course)}" style="--course-color:${item.color}"><span class="cal-text"><b>${esc(item.title)}</b>${time ? `<small>${label}</small>` : ''}</span></span>`;
+        }).join('') + (shown.length < single.length ? `<span class="cal-more">+${single.length - shown.length} more</span>` : '');
         return `<button class="cal-day ${monthOf(key) === month ? '' : 'outside'}" data-a="cal-day" data-k="${key}" aria-label="${esc(label)}" aria-pressed="${key === selected}" tabindex="${key === selected ? 0 : -1}">
-          <span class="cal-day-head"><span class="${key === vm.today ? 'cal-today' : ''}">${day.getUTCDate() === 1 ? esc(day.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })) + ' ' : ''}${day.getUTCDate()}</span>${holidays[key] ? `<small>${esc(holidays[key])}</small>` : ''}</span>${chips}</button>`;
+          <span class="cal-day-head"><span class="${key === vm.today ? 'cal-today' : ''}">${day.getUTCDate() === 1 ? esc(day.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })) + ' ' : ''}${day.getUTCDate()}</span>${holidays[key] ? `<small title="${esc(holidays[key])}">${esc(holidays[key])}</small>` : ''}</span>${chips}</button>`;
       });
       rows += `<div class="cal-row cal-week-row" style="--range-lanes:${laneCount}"><div class="cal-week">Wk ${week > 0 ? week : isoWeek}</div>
         ${cells.join('')}${bars ? `<div class="cal-ranges" aria-hidden="true">${bars}</div>` : ''}</div>`;
@@ -113,7 +116,7 @@ const CalendarView = (() => {
     const last = addDays(Core.weekStart(addDays(next, -1)), 6);
     const suggestions = Core.findDatesInAnnouncements(vm.allNews, vm.week1, vm.deadlines || []).filter((item) => item.end >= vm.today);
     const additions = new Map(Object.entries(vm.calendarAdds));
-    const decorate = (item) => ({ ...item, first: startDay(item), last: endDay(item), course: vm.byId[item.ou].name, color: vm.byId[item.ou].color });
+    const decorate = (item) => ({ ...item, title: item.title || 'Untitled', first: startDay(item), last: endDay(item), course: vm.byId[item.ou].name, color: vm.byId[item.ou].color });
     const items = [...(vm.deadlines || []), ...additions.values()].filter((item) => vm.byId[item.ou]).map(decorate);
     const ahead = mode === 'agenda' && month.slice(0, 7) === vm.today.slice(0, 7);
     // The month view also shows the days around it. Agenda and the course counts cover the month itself.

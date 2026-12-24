@@ -120,7 +120,7 @@ const AnnouncementAttachments = (() => {
     const failed = view.files.length - entries.length;
     try {
       if (entries.length) Kit.saveBlob(Kit.makeZip(entries), Kit.safeName(view.title) + '.zip');
-      view.zipStatus = failed ? `${entries.length ? 'ZIP downloaded. ' : ''}${failed} ${failed === 1 ? 'file' : 'files'} could not be loaded.` : 'ZIP downloaded.';
+      view.zipStatus = failed ? `${entries.length ? 'ZIP downloaded. ' : ''}${failed} ${failed === 1 ? 'file' : 'files'} couldn’t be loaded.` : 'ZIP downloaded.';
     } catch { view.zipStatus = "Couldn’t create the ZIP. Try downloading the files individually."; }
     view.zipping = false;
     paint(view);

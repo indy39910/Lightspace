@@ -20,10 +20,20 @@ async function run() {
     return { context, page };
   };
   const errors = [];
+  /** Select Refresh and wait for that sync to end. Watches from inside the page, because a sync that fails at once is over within a frame. */
   const refresh = async (page) => {
-    await page.locator('.side [data-a=refresh]').click();
-    await page.waitForFunction(() => document.querySelector('.side [data-a=refresh]').getAttribute('aria-disabled') === 'true');
-    await page.waitForFunction(() => document.querySelector('.side [data-a=refresh]').getAttribute('aria-disabled') === 'false');
+    const busy = () => document.querySelector('.side [data-a=refresh]')?.getAttribute('aria-disabled') === 'true';
+    await page.waitForFunction(`!(${busy})()`);
+    await page.evaluate(() => new Promise((done) => {
+      const side = document.querySelector('.side'), button = () => side.querySelector('[data-a=refresh]');
+      let started = false;
+      const watch = new MutationObserver(() => {
+        const running = button()?.getAttribute('aria-disabled') === 'true';
+        if (running) started = true; else if (started) { watch.disconnect(); done(); }
+      });
+      watch.observe(side, { childList: true, subtree: true, attributes: true });
+      button().click();
+    }));
   };
   const fault = (page, pattern, status) => page.evaluate(([source, value]) => {
     fixture.fault = value ? (url) => new RegExp(source).test(url) && value : null;
@@ -163,7 +173,7 @@ async function run() {
           ({ Id: 800 + i, Title: 'Old notice ' + i, StartDate: '2026-10-0' + (i + 1) + 'T01:00:00Z', Body: { Html: '<p>Old</p>' } })));`);
       await page.goto(URL_HOME + '#/course/200120/news');
       await page.locator('.tree-pane .ann').nth(5).waitFor();
-      assert.equal(await page.locator('.tree-pane').getByRole('img', { name: 'Unread' }).count(), 0);
+      await page.waitForFunction(() => !document.querySelector('.tree-pane .u.unread')); // the newest is read by opening it, the rest by age
       await page.getByRole('button', { name: /^Synthetic lab sheet/ }).waitFor();
       await page.evaluate(() => { fixture.responses['/d2l/api/le/1.100/200120/news/'][0].Attachments[0].FileName = 'Lab sheet v2.pdf'; });
       await refresh(page);

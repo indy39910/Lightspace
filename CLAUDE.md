@@ -17,6 +17,7 @@ npm run smoke            # headless Chromium: ui.smoke.js (everyday flows), then
 npm run build            # src/* -> dist/lightspace.user.js (the version comes from package.json)
 npm run smoke:dist       # runs the built userscript: takeover, GET only, one host, at most 4 requests
 npm run ci               # everything above, as CI runs it
+BROWSER=firefox npm run smoke   # the same in Firefox (once: npx playwright-core install firefox). CI runs both.
 npm run screenshots      # regenerates docs/screenshots from made-up data
 npm run harness          # writes test/harness.html: the real UI against fixture data, no network
 npm run brand            # regenerates src/brand.js from docs/brand/*.svg (after changing the logo)
@@ -49,17 +50,19 @@ For visual checks, open `test/harness.html#/course/200120` in a browser, or scre
 7. **Be gentle with Brightspace.** At most 4 requests at a time, cache-first, and no polling loops. Every request goes to the Brightspace origin. No CDNs and no external fonts.
 8. **Accessibility.** Use real `<button>` and `<a>` elements. Targets are at least 40px in dense lists and 44px elsewhere. Focus must be visible. Contrast must be at least 4.5:1, and `#5B616E` on the backgrounds passes.
 9. **Fixtures in HTML.** When embedding JSON into a `<script>`, escape `<` as `<`. A literal `</script>` in a fixture once broke the harness.
-10. **Privacy.** Never log, store outside IndexedDB, or commit real grades, submissions, names, course IDs or announcement text. Fixtures use made-up values. This repo is public.
+10. **Privacy.** Never log, store outside IndexedDB, or commit real grades, submissions, names, course IDs or announcement text. Fixtures use made-up values. This repo is public. The one exception is `localStorage['lightspace-theme']`, a copy of the theme so dark mode is there from the first paint.
 11. **Storage names are fixed.** Don't rename the `satchel` IndexedDB database or the `pref:` / cache keys: that would wipe users' saved data.
 
 12. **Never lose saved data to a failure.** Only 4xx answers such as 403 and 404 mean "there is nothing". Outages (offline, 429, 5xx) keep the saved copy, and the UI says it may be out of date.
 13. **Never wait for the network to draw.** Pass `{ wait: false }`, draw what is saved, and let the `lightspace:update` event fill in the rest. A resource that isn't saved returns `pending: true` while it loads.
-14. **Change settings with `Data.Prefs.update(name, default, fn)`**, not get-then-set. It runs in one transaction, so two open tabs can't undo each other.
+14. **One bad record costs that record, never the page.** Dates and titles from the API go through `Core.validDate` and get a fallback title in the normalisers. Views use `Core.fmtDate`, which returns '' when there's no date.
+15. **Change settings with `Data.Prefs.update(name, default, fn)`**, not get-then-set. It runs in one transaction, so two open tabs can't undo each other.
 
 ## Conventions
 - `paint()` in `ui.js` and `paintAll()` in `course.js` skip markup that hasn't changed. If you change the DOM outside a render, clear the memo (`painted.delete(region)`), or the next render may skip.
 - Plain modern JS (ES2020+), 2-space indent, single quotes, small functions. Each `src` file exposes one object: `Core`, `Data`, `Kit`, `CourseView`, `UI`.
 - Put new pure logic in `core.js` with a test in `test/core.test.js`. Put new UI flows in `test/ui.smoke.js`, and any API shapes they need in `test/fixtures.js`.
+- Icons come from `Kit.icon(name)`. Don't type arrows, ticks or chevrons as characters: each system draws them differently, and some become emoji.
 - CSS lives in the `CSS` string in `ui.js`. Use the tokens in `:root` rather than new colours.
 - Copy is plain, short and specific. Write "Not submitted", not "Oops!". Say what happens ("Opens in Brightspace ↗").
 - When you ship, run `npm version X.Y.Z --no-git-tag-version`, rebuild `dist/`, write `docs/release-notes/vX.Y.Z.md`, and add a dated line to `docs/PROJECT_MEMORY.md`.

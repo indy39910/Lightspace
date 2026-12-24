@@ -61,8 +61,10 @@ function buildHarness() {
     src, "fixture.cache = Data.Cache; fixture.stored = (key) => new Promise((resolve) => { const rq = indexedDB.open('satchel', 1); rq.onerror = () => resolve(null); rq.onsuccess = () => { try { const g = rq.result.transaction('kv').objectStore('kv').get(key); g.onsuccess = () => { rq.result.close(); resolve(g.result || null); }; g.onerror = () => { rq.result.close(); resolve(null); }; } catch { rq.result.close(); resolve(null); } }; }); fixture.updates = []; window.addEventListener('lightspace:update', (e) => fixture.updates.push(e.detail.key)); UI.mount(document.getElementById('r'));",
   ].join('\n');
   const file = path.join(__dirname, 'harness.html');
-  fs.writeFileSync(file, '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Lightspace harness</title></head>'
+  const draft = `${file}.${process.pid}`; // written aside, then moved, so runs side by side never read half a file
+  fs.writeFileSync(draft, '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Lightspace harness</title></head>'
     + '<body><div id="r"></div><script>' + scripts + '</script></body></html>');
+  fs.renameSync(draft, file);
   return file;
 }
 

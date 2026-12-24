@@ -17,7 +17,7 @@ const CoursesView = (() => {
       ${open ? `<div role="menu" aria-label="Options for ${esc(course.name)}" class="menu manage-menu">
         ${button('pin', pinned ? 'Unpin from sidebar' : 'Pin to top of sidebar')}
         <div role="group" aria-labelledby="move-${course.id}"><div class="lbl" id="move-${course.id}">Move to semester</div>${choices}</div>
-        ${button('hide', hidden ? 'Show in Lightspace' : 'Hide from Lightspace')}</div>` : ''}
+        <hr>${button('hide', hidden ? 'Show in Lightspace' : 'Hide from Lightspace')}</div>` : ''}
     </div>`;
   }
 
@@ -32,13 +32,13 @@ const CoursesView = (() => {
     const info = [pinned && 'Pinned', hidden && 'Hidden', news && `${news} new announcement${news === 1 ? '' : 's'}`,
       feedback && `${feedback} new feedback`].filter(Boolean);
     let status = '';
-    if (upcoming) status = Core.fmtDay(upcoming.day) + ' · ' + upcoming.title;
+    if (upcoming) status = Core.fmtDay(upcoming.day) + ' · ' + (upcoming.title || 'Untitled');
     else if (course.end && Core.dayKey(course.end) < vm.today || sem.key !== 'other' && vm.curKey && sem.key < vm.curKey) status = 'Ended';
     else if (sem.key === vm.sem.key && vm.deadlines && !hidden) status = 'Nothing due';
     return `<article class="card manage-card${hidden ? ' is-hidden' : ''}" data-course="${course.id}">
       ${code(course)}<a class="manage-link" href="#/course/${course.id}">${esc(course.name)}</a>
       ${info.length ? `<small class="sub">${esc(info.join(' · '))}</small>` : ''}
-      <div class="manage-bottom"><small class="${upcoming ? 'warn' : ''}">${esc(status)}</small>${controls(course, sem, vm)}</div></article>`;
+      <div class="manage-bottom"><small class="${upcoming && upcoming.day <= Core.addDays(vm.today, 3) ? 'warn' : ''}">${esc(status)}</small>${controls(course, sem, vm)}</div></article>`;
   }
 
   function sections(vm) {

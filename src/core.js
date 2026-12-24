@@ -67,6 +67,13 @@ const Core = (() => {
     return dayKey(item.opensAt) === dayKey(item.at) ? `${timeSGT(item.opensAt)}–${timeSGT(item.at)}` : `until ${timeSGT(item.at)}`;
   };
 
+  /** "Due 23:59", "Quiz window · until 10:00", "Opens 08:00" */
+  const dueLabel = (item) => {
+    if (item.role === 'window') return `Quiz window · ${dueTime(item)}`;
+    const verb = item.role === 'opens' ? 'Opens' : item.role === 'closes' ? 'Closes' : item.kind === 'quiz' ? 'Quiz due' : 'Due';
+    return `${verb} ${dueTime(item).replace('All', 'all')}`;
+  };
+
   // ---------- courses & semesters ----------
   const SMALL = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'in', 'of', 'on', 'or', 'the', 'to', 'with']);
   const ACRO = { IOT: 'IoT', AI: 'AI', ICA: 'ICA', PEM: 'PEM', SEG: 'SEG', PLLL: 'PLLL', NYP: 'NYP', CAD: 'CAD', PCB: 'PCB', IT: 'IT', UI: 'UI', UX: 'UX', API: 'API', CPU: 'CPU' };
@@ -658,7 +665,7 @@ const Core = (() => {
   /** A course is week-based if at least 3 of its modules are numbered "Week N". */
   const isWeekBased = (tree) => new Set(flatten(tree, 'module').filter((m) => m.week).map((m) => m.week)).size >= 3;
 
-  return { TZ, validDate, fmtDate, dayKey, timeSGT, dueTime, seedSeenNews, parseCSV, daysBetween, addDays, weekStart, intersectsDays, releasedGrades, fmtDay, relDays, titleCase, parseSemester, parseCourseName, courseColor,
+  return { TZ, validDate, fmtDate, dayKey, timeSGT, dueTime, dueLabel, seedSeenNews, parseCSV, daysBetween, addDays, weekStart, intersectsDays, releasedGrades, fmtDay, relDays, titleCase, parseSemester, parseCourseName, courseColor,
     normalizeCourses, groupBySemester, currentSemester, parseWeek, extOf, normalizeToc, flatten, diffFiles, fileIndex, thisWeek,
     semesterWeek1, weekNumber, weekRange, recentFiles, pairWindows, findDatesInAnnouncements, calendarId, calendarICS, doneKey, feedbackCounts, nextAssessments, sinceLastVisit,
     entityKind, deepLink, normalizeEvent, normalizeMyItem, normalizeFolder, mergeDeadlines, groupDeadlines, esc, stripHtml, decodeEntities, dropLeadingTitle, isWeekBased,

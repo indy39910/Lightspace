@@ -444,6 +444,9 @@ test('window deadlines that open on an earlier day do not read as a few hours', 
   assert.equal(C.dueTime({ role: 'window', opensAt: '2026-12-01T00:00:00Z', at }), '08:00–10:00');
   assert.equal(C.dueTime({ role: 'due', at }), '10:00');
   assert.equal(C.dueTime({ role: 'due', at, allDay: true }), 'All day');
+  assert.equal(C.dueLabel({ role: 'due', at }), 'Due 10:00');
+  assert.equal(C.dueLabel({ role: 'due', at, allDay: true }), 'Due all day');
+  assert.equal(C.dueLabel({ role: 'window', opensAt: '2026-11-29T00:00:00Z', at }), 'Quiz window · until 10:00');
 });
 
 test('Singapore dates match Intl across the day boundary and new year', () => {
@@ -469,4 +472,12 @@ test('CSV cells keep quoted commas, quotes and line breaks', () => {
   assert.deepEqual(C.parseCSV('\uFEFFname,note\r\n"Tan, A","say ""hi"""\n\n"two\nlines",3'), [['name', 'note'], ['Tan, A', 'say "hi"'], ['two\nlines', '3']]);
   assert.equal(C.parseCSV('a\nb\nc', 2).length, 2);
   assert.deepEqual(C.parseCSV(''), []);
+});
+
+test('dates from the API are checked, and distant ones show their year', () => {
+  assert.equal(C.validDate('soon'), null);
+  assert.equal(C.validDate(null), null);
+  assert.equal(C.fmtDate('2026-11-30T01:00:00Z', '2026-12-01'), 'Mon 30 Nov');
+  assert.equal(C.fmtDate('2025-11-28T01:00:00Z', '2026-12-01'), 'Fri 28 Nov 2025');
+  assert.equal(C.fmtDate('', '2026-12-01'), '');
 });
