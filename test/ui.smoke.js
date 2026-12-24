@@ -95,10 +95,11 @@ async function run() {
     await theme('Match my device').check();
     assert.equal(await colorScheme(), 'normal');
     await savedTheme('system');
+    const shows = (want) => page.waitForFunction((scheme) => getComputedStyle(document.documentElement).colorScheme === scheme, want);
     await page.emulateMedia({ colorScheme: 'dark' });
-    assert.equal(await colorScheme(), 'dark');
+    await shows('dark');
     await page.emulateMedia({ colorScheme: 'light' });
-    assert.equal(await colorScheme(), 'normal');
+    await shows('normal');
     await theme('Light').check();
     assert.equal(await colorScheme(), 'normal');
     await savedTheme(false);
