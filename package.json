@@ -1,15 +1,17 @@
 {
   "name": "lightspace",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Lightspace: an unofficial, read-only, faster front-end for NYP Brightspace, as a Tampermonkey userscript on the D2L API",
   "scripts": {
     "test": "node --test test/*.test.js",
-    "smoke": "node test/ui.smoke.js",
+    "smoke": "node test/ui.smoke.js && node test/resilience.smoke.js",
     "build": "node build.js",
+    "smoke:dist": "node test/dist.smoke.js",
     "harness": "node test/harness.js",
-    "ci": "npm test && npm run smoke && npm run build",
-    "brand": "node tools/brand.js"
+    "ci": "npm test && npm run smoke && npm run build && npm run smoke:dist",
+    "brand": "node tools/brand.js",
+    "screenshots": "node tools/screenshots.js"
   },
   "devDependencies": {
     "playwright-core": "1.65.1"

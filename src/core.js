@@ -4,14 +4,13 @@ const Core = (() => {
   const DAY = 864e5;
 
   // ---------- dates (always shown in Singapore time) ----------
-  const partsSGT = (d) => {
-    const p = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' }).formatToParts(new Date(d));
-    const o = {}; for (const x of p) o[x.type] = x.value; return o;
-  };
+  // Singapore has been UTC+8 with no daylight saving since 1982, so a fixed offset is exact (and ~100x faster than Intl).
+  const isoSGT = (d) => new Date(new Date(d).getTime() + 8 * 36e5).toISOString();
+  /** The date string if it is a real date, otherwise null. Everything from the API goes through this: one bad record must not break a page. */
+  const validDate = (d) => (typeof d === 'string' && Number.isFinite(Date.parse(d)) ? d : null);
   /** 'YYYY-MM-DD' of an instant, in SGT */
-  const dayKey = (d) => { const p = partsSGT(d); return `${p.year}-${p.month}-${p.day}`; };
-  const timeSGT = (d) => { const p = partsSGT(d); return `${p.hour}:${p.minute}`; };
+  const dayKey = (d) => isoSGT(d).slice(0, 10);
+  const timeSGT = (d) => isoSGT(d).slice(11, 16);
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   /** Days between two day keys (b - a) */
@@ -49,10 +48,30 @@ const Core = (() => {
       final: final ? (final.DisplayedGrade ?? null) : null };
   }
   const fmtDay = (k) => { const d = new Date(k + 'T00:00:00Z'); return `${DOW[d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
+  /** "Mon 30 Nov", with the year when it's far enough away to be ambiguous. '' when there is no date. */
+  const fmtDate = (at, today) => {
+    if (!validDate(at)) return '';
+    const k = dayKey(at);
+    return fmtDay(k) + (Math.abs(daysBetween(today, k)) > 300 ? ' ' + k.slice(0, 4) : '');
+  };
   const relDays = (today, k) => {
     const n = daysBetween(today, k);
     if (n === 0) return 'today'; if (n === 1) return 'tomorrow'; if (n === -1) return 'yesterday';
     return n > 0 ? `in ${n} days` : `${-n} days ago`;
+  };
+
+  /** When something is due. A window that opened on an earlier day must not read as a few hours on its last day. */
+  const dueTime = (item) => {
+    if (item.allDay) return 'All day';
+    if (item.role !== 'window') return timeSGT(item.at);
+    return dayKey(item.opensAt) === dayKey(item.at) ? `${timeSGT(item.opensAt)}–${timeSGT(item.at)}` : `until ${timeSGT(item.at)}`;
+  };
+
+  /** "Due 23:59", "Quiz window · until 10:00", "Opens 08:00" */
+  const dueLabel = (item) => {
+    if (item.role === 'window') return `Quiz window · ${dueTime(item)}`;
+    const verb = item.role === 'opens' ? 'Opens' : item.role === 'closes' ? 'Closes' : item.kind === 'quiz' ? 'Quiz due' : 'Due';
+    return `${verb} ${dueTime(item).replace('All', 'all')}`;
   };
 
   // ---------- courses & semesters ----------
@@ -95,8 +114,8 @@ const Core = (() => {
       const ou = it.OrgUnit || {};
       const sem = parseSemester(ou.Code, ou.Name);
       const nm = parseCourseName(ou.Name, ou.Code);
-      return { id: ou.Id, name: nm.title, code: nm.code, rawName: ou.Name, semester: sem,
-        start: it.Access && it.Access.StartDate ? it.Access.StartDate : null, active: !it.Access || it.Access.IsActive !== false,
+      return { id: ou.Id, name: nm.title || nm.code || `Course ${ou.Id}`, code: nm.code, rawName: ou.Name, semester: sem,
+        start: validDate(it.Access?.StartDate), active: !it.Access || it.Access.IsActive !== false,
         homeUrl: ou.HomeUrl || `/d2l/home/${ou.Id}`, pinned: !!it.PinDate };
     });
     const grouped = new Map(groupBySemester(courses).flatMap((sem) => sem.courses.map((c) => [c.id, c])));
@@ -156,26 +175,27 @@ const Core = (() => {
   /** D2L table of contents -> tree of {kind:'module'|'file'|'link', ...} */
   const normalizeToc = (toc, ou) => {
     const walk = (mods, path) => (mods || []).map((m) => {
-      const wk = parseWeek(m.Title);
-      const p = [...path, m.Title];
+      const title = (m.Title || '').trim() || 'Untitled module';
+      const wk = parseWeek(title);
+      const p = [...path, title];
       const children = [
         ...walk(m.Modules, p),
         ...(m.Topics || []).map((t) => {
           const url = t.Url || '';
           const isFile = t.TypeIdentifier === 'File' && url.startsWith('/content/');
-          return { kind: isFile ? 'file' : 'link', id: t.Identifier, title: t.Title, url, ext: isFile ? extOf(url) : '',
-            modified: t.LastModifiedDate || null, path: p, ou,
+          return { kind: isFile ? 'file' : 'link', id: t.Identifier, title: (t.Title || '').trim() || 'Untitled', url, ext: isFile ? extOf(url) : '',
+            modified: validDate(t.LastModifiedDate), path: p, ou,
             href: isFile ? url : `/d2l/le/content/${ou}/viewContent/${t.Identifier}/View` };
         }),
       ];
       const ms = dateOnly(m.StartDateTime), me = dateOnly(m.EndDateTime);
       const shortWindow = ms && me && daysBetween(ms, me) <= 14;
-      return { kind: 'module', id: m.ModuleId, title: m.Title, path, start: wk.start || (shortWindow ? ms : undefined), end: wk.end || (shortWindow ? me : undefined),
-        dated: !!wk.start, week: wk.week, modified: m.LastModifiedDate || null, children };
+      return { kind: 'module', id: m.ModuleId, title, path, start: wk.start || (shortWindow ? ms : undefined), end: wk.end || (shortWindow ? me : undefined),
+        dated: !!wk.start, week: wk.week, modified: validDate(m.LastModifiedDate), children };
     });
     return walk(toc && toc.Modules, []);
   };
-  function dateOnly(iso) { return iso ? dayKey(iso) : undefined; }
+  function dateOnly(iso) { return validDate(iso) ? dayKey(iso) : undefined; }
 
   const flatten = (tree, kind) => {
     const out = [];
@@ -189,6 +209,23 @@ const Core = (() => {
     return files.filter((f) => !(f.id in prevIndex) || (f.modified && prevIndex[f.id] && f.modified > prevIndex[f.id]));
   };
   const fileIndex = (files) => Object.fromEntries(files.map((f) => [f.id, f.modified || '']));
+
+  /**
+   * The first time a course's announcements load, those before `cutoff` (ms) count as already read. Later ones stay unread.
+   * newsByCourse: { ou: [announcement] }. Returns new { seen, seeded } arrays, or null when every course is already set up.
+   */
+  const seedSeenNews = (newsByCourse, seen, seeded, cutoff) => {
+    const known = new Set(seeded), read = new Set(seen);
+    const fresh = Object.keys(newsByCourse).filter((ou) => !known.has(ou));
+    if (!fresh.length) return null;
+    for (const ou of fresh) {
+      known.add(ou);
+      // Courses read before this per-course record existed keep their unread marks.
+      if (newsByCourse[ou].some((n) => read.has(n.id))) continue;
+      for (const n of newsByCourse[ou]) if (Date.parse(n.at) < cutoff) read.add(n.id);
+    }
+    return { seen: [...read], seeded: [...known] };
+  };
 
   /**
    * Semester week 1 start (Monday day key), learned from modules whose titles carry both "Week N" and dates.
@@ -476,20 +513,20 @@ const Core = (() => {
     const kind = entityKind(ent.AssociatedEntityType);
     const role = EVENT_ROLE[e.EventType] || 'event';
     if (kind === 'content' && role !== 'due') return null; // "Tut 2 Solutions" released, module start/end: not deadlines
-    const at = role === 'opens' ? e.StartDateTime : (e.EndDateTime || e.StartDateTime);
-    return { source: 'calendar', ou: e.OrgUnitId, title: e.Title, kind, role, at, allDay: !!e.IsAllDayEvent,
+    const at = role === 'opens' ? validDate(e.StartDateTime) : validDate(e.EndDateTime) || validDate(e.StartDateTime);
+    return { source: 'calendar', ou: e.OrgUnitId, title: e.Title || 'Untitled event', kind, role, at, allDay: !!e.IsAllDayEvent,
       entityId: ent.AssociatedEntityId || null, href: deepLink(kind, e.OrgUnitId, ent.AssociatedEntityId, e.CalendarEventViewUrl) };
   };
 
-  const normalizeMyItem = (it) => ({ source: 'myItems', ou: Number(it.OrgUnitId), title: it.ItemName, kind: 'item', role: 'due',
-    at: it.DueDate || it.EndDate, done: !!it.DateCompleted, entityId: it.ItemId, href: it.ItemUrl });
+  const normalizeMyItem = (it) => ({ source: 'myItems', ou: Number(it.OrgUnitId), title: it.ItemName || 'Untitled item', kind: 'item', role: 'due',
+    at: validDate(it.DueDate) || validDate(it.EndDate), done: !!it.DateCompleted, entityId: it.ItemId, href: it.ItemUrl });
 
   /** Assignment folder + my submissions -> item. mySubs: array (200), null (not allowed / unknown) */
   const normalizeFolder = (f, ou, mySubs) => {
     const sub = Array.isArray(mySubs) ? mySubs[0] : null;
     const submitted = !!(sub && ((sub.Submissions && sub.Submissions.length) || sub.CompletionDate));
     const fb = sub && sub.Feedback ? sub.Feedback : null;
-    return { source: 'dropbox', ou, title: f.Name, kind: 'assignment', role: 'due', at: f.DueDate || null, entityId: f.Id,
+    return { source: 'dropbox', ou, title: f.Name || 'Untitled assignment', kind: 'assignment', role: 'due', at: validDate(f.DueDate), entityId: f.Id,
       submitted, statusKnown: Array.isArray(mySubs), hasFeedback: !!(fb && (fb.Score != null || (fb.Feedback && (fb.Feedback.Text || fb.Feedback.Html)))),
       score: fb?.Score ?? null, feedbackHtml: fb?.Feedback?.Html || '', feedbackText: fb?.Feedback?.Text || '',
       href: deepLink('assignment', ou, f.Id) };
@@ -563,11 +600,17 @@ const Core = (() => {
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const searchWords = (text) => String(text || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
   const wordMatches = (word, term) => /^\d+$/.test(term) ? word === term : word.startsWith(term);
+  const indexedWords = new WeakMap(); // splitting every announcement again on each keystroke is the slow part
+  function wordsOf(entry) {
+    let words = indexedWords.get(entry);
+    if (!words) indexedWords.set(entry, words = { title: searchWords(entry.title), body: [...new Set(searchWords(entry.body))] });
+    return words;
+  }
   function rankSearch(entries, query) {
     const terms = [...new Set(searchWords(query))];
     if (!terms.length) return [];
     return entries.flatMap((entry) => {
-      const title = searchWords(entry.title), body = searchWords(entry.body);
+      const { title, body } = wordsOf(entry);
       const hits = terms.filter((term) => title.some((word) => wordMatches(word, term)));
       const missing = terms.filter((term) => !hits.includes(term));
       if (!missing.every((term) => body.some((word) => wordMatches(word, term)))) return [];
@@ -591,6 +634,25 @@ const Core = (() => {
     const end = Math.min(text.length, hit.index + 95);
     return (start ? '…' : '') + text.slice(start, end).trim() + (end < text.length ? '…' : '');
   }
+  /** CSV text -> rows of cells. Handles quoted commas, quotes and line breaks. Stops after `limit` rows. */
+  function parseCSV(text, limit = Infinity) {
+    const rows = [];
+    let row = [], cell = '', quoted = false;
+    const endRow = () => { row.push(cell); if (row.some(Boolean)) rows.push(row); row = []; cell = ''; };
+    const source = String(text || '').replace(/^\uFEFF/, '');
+    for (let i = 0; i < source.length && rows.length < limit; i++) {
+      const ch = source[i];
+      if (quoted) {
+        if (ch !== '"') cell += ch;
+        else if (source[i + 1] === '"') { cell += '"'; i++; } else quoted = false;
+      } else if (ch === '"' && !cell) quoted = true;
+      else if (ch === ',') { row.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && source[i + 1] === '\n') i++; endRow(); }
+      else cell += ch;
+    }
+    if (rows.length < limit && (cell || row.length)) endRow();
+    return rows;
+  }
   const NAMED = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—', hellip: '…', bull: '•', middot: '·', copy: '©', deg: '°' };
   const decodeEntities = (s) => String(s || '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
     if (e[0] === '#') { const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1)); return n === 160 ? ' ' : (n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m); }
@@ -603,7 +665,7 @@ const Core = (() => {
   /** A course is week-based if at least 3 of its modules are numbered "Week N". */
   const isWeekBased = (tree) => new Set(flatten(tree, 'module').filter((m) => m.week).map((m) => m.week)).size >= 3;
 
-  return { TZ, dayKey, timeSGT, daysBetween, addDays, weekStart, intersectsDays, releasedGrades, fmtDay, relDays, titleCase, parseSemester, parseCourseName, courseColor,
+  return { TZ, validDate, fmtDate, dayKey, timeSGT, dueTime, dueLabel, seedSeenNews, parseCSV, daysBetween, addDays, weekStart, intersectsDays, releasedGrades, fmtDay, relDays, titleCase, parseSemester, parseCourseName, courseColor,
     normalizeCourses, groupBySemester, currentSemester, parseWeek, extOf, normalizeToc, flatten, diffFiles, fileIndex, thisWeek,
     semesterWeek1, weekNumber, weekRange, recentFiles, pairWindows, findDatesInAnnouncements, calendarId, calendarICS, doneKey, feedbackCounts, nextAssessments, sinceLastVisit,
     entityKind, deepLink, normalizeEvent, normalizeMyItem, normalizeFolder, mergeDeadlines, groupDeadlines, esc, stripHtml, decodeEntities, dropLeadingTitle, isWeekBased,

@@ -2,6 +2,7 @@
 const Kit = (() => {
   const { esc } = Core;
   const ORIGIN = location.origin;
+  const VERSION = '__VERSION__'.replace('__' + 'VERSION__', 'development build'); // build.js fills this in
 
   /** Only same-site links (relative or this origin); anything else becomes '#'. */
   const safeHref = (u) => {
@@ -22,15 +23,25 @@ const Kit = (() => {
   const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
   const range = (a, b) => { const A = Core.fmtDay(a).split(' '), B = Core.fmtDay(b).split(' '); return A[2] === B[2] ? `${A[1]} – ${B[1]} ${B[2]}` : `${A[1]} ${A[2]} – ${B[1]} ${B[2]}`; };
   const cleanTitle = (t) => (t || '').replace(/\s*\([^)]*\d{4}[^)]*\)\s*$/, '').trim(); // drop "(19 October 2026 to 23 October 2026)"
+  /** Start of a long text, cut between words. CSS trims it further to fit. */
+  const preview = (text, max = 320) => text.length <= max ? text : text.slice(0, max).replace(/\s+\S*$/, '') + '…';
   const pageHead = (eyebrow, title, actions = '', titleActions = '') => `<header class="page-head"><div><div class="sub">${esc(eyebrow)}</div><div class="row-gap"><h1 class="h">${esc(title)}</h1>${titleActions}</div></div>${actions}</header>`;
   const blankNote = '<span class="sr-only"> (opens in Brightspace)</span>';
-  const outGlyph = '<span aria-hidden="true">↗</span>';
+  const INCOMPLETE = "Brightspace didn’t return every date just now, so some may be missing or out of date. Use Refresh to try again.";
+  // One icon set, drawn the same on every system. Arrow and tick characters look different in each font, and some turn into emoji.
+  const ICONS = { down: '<path d="m6 9 6 6 6-6"/>', right: '<path d="m9 6 6 6-6 6"/>', left: '<path d="m15 6-6 6 6 6"/>', out: '<path d="M7.5 16.5l9-9M9 7.5h7.5V15"/>',
+    go: '<path d="M5 12h14M13 6l6 6-6 6"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.5"/>', refresh: '<path d="M20 11.5a8 8 0 1 0-2.4 6.2M20 5.5v6h-6"/>' };
+  const icon = (name, size = 14) => `<svg class="icon icon-${name}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name]}</svg>`;
+  const outGlyph = icon('out');
+  /** Placeholder rows, the height of what replaces them, so the page doesn't jump. */
+  const skelRows = (n, height) => `<div class="skel-row" style="height:${height}px"><div class="skel" style="height:${height - 20}px"></div></div>`.repeat(n);
 
-  const EXT = { pdf: ['PDF', '#9F1239', '#FCE7EC'], xlsx: ['XLSX', '#166534', '#DDF3E4'], xlsm: ['XLSM', '#166534', '#DDF3E4'], xls: ['XLS', '#166534', '#DDF3E4'],
-    csv: ['CSV', '#166534', '#DDF3E4'], docx: ['DOCX', '#1E40AF', '#E3EAFB'], doc: ['DOC', '#1E40AF', '#E3EAFB'], pptx: ['PPTX', '#9A3412', '#FDE8DC'], ppt: ['PPT', '#9A3412', '#FDE8DC'],
-    html: ['WEB', '#3730A3', '#E6E7FB'], htm: ['WEB', '#3730A3', '#E6E7FB'], jpg: ['IMG', '#5B616E', '#EEECE6'], jpeg: ['IMG', '#5B616E', '#EEECE6'], png: ['IMG', '#5B616E', '#EEECE6'],
-    gif: ['IMG', '#5B616E', '#EEECE6'], mp4: ['VID', '#5B616E', '#EEECE6'], zip: ['ZIP', '#5B616E', '#EEECE6'], txt: ['TXT', '#5B616E', '#EEECE6'], c: ['C', '#3730A3', '#E6E7FB'], py: ['PY', '#3730A3', '#E6E7FB'] };
-  const extBadge = (e) => { const x = EXT[e] || [(e || 'FILE').toUpperCase().slice(0, 4), '#5B616E', '#EEECE6']; return `<span class="ext" style="color:${x[1]};background:${x[2]}">${esc(x[0])}</span>`; };
+  // Colours live in the .ext--* rules (ui.js), so the badges follow light and dark mode.
+  const EXT_COLOR = { pdf: 'red', xlsx: 'green', xlsm: 'green', xls: 'green', csv: 'green', docx: 'blue', doc: 'blue', pptx: 'orange', ppt: 'orange', html: 'indigo', htm: 'indigo', c: 'indigo', py: 'indigo' };
+  const EXT_LABEL = { html: 'WEB', htm: 'WEB', jpg: 'IMG', jpeg: 'IMG', png: 'IMG', gif: 'IMG', webp: 'IMG', svg: 'IMG', mp4: 'VID', webm: 'VID' };
+  const extBadge = (e) => `<span class="ext${Object.hasOwn(EXT_COLOR, e) ? ' ext--' + EXT_COLOR[e] : ''}">${esc(Object.hasOwn(EXT_LABEL, e) ? EXT_LABEL[e] : (e || 'FILE').toUpperCase().slice(0, 4))}</span>`;
+  const linkBadge = `<span class="ext">${outGlyph}</span>`;
   /** How a file can be shown in the preview pane */
   const previewKind = (ext) => ext === 'pdf' ? 'pdf' : /^(png|jpe?g|gif|webp|svg)$/.test(ext) ? 'image' : /^(html?)$/.test(ext) ? 'page'
     : /^(mp4|webm|mp3|m4a)$/.test(ext) ? 'media' : /^(csv|txt|c|h|py|js|json|md|log|m)$/.test(ext) ? 'text' : 'none';
@@ -43,10 +54,9 @@ const Kit = (() => {
       box.replaceChildren(pre);
       return;
     }
-    const lines = text.split(/\r?\n/).filter(Boolean);
-    const rows = lines.slice(0, 200).map((line) => line.split(','));
+    const parsed = Core.parseCSV(text, 201), rows = parsed.slice(0, 200);
     box.innerHTML = `<table class="csv">${rows.map((row, i) =>
-      `<tr>${row.map((c) => i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</table>${lines.length > 200 ? '<p class="note">First 200 rows.</p>' : ''}`;
+      `<tr>${row.map((c) => i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</table>${parsed.length > 200 ? '<p class="note">First 200 rows.</p>' : ''}`;
   }
 
   // ---------- safe HTML for announcement bodies ----------
@@ -61,9 +71,9 @@ const Kit = (() => {
         if (ch.nodeType === 3) { to.appendChild(document.createTextNode(ch.textContent)); continue; }
         if (ch.nodeType !== 1 || DROP.has(ch.tagName)) continue;
         if (!KEEP.has(ch.tagName)) { copy(ch, to); continue; }
-        const n = document.createElement(ch.tagName === 'DIV' || ch.tagName === 'SPAN' ? ch.tagName : ch.tagName);
+        const n = document.createElement(ch.tagName);
         if (ch.tagName === 'A') { const h = safeOutHref(ch.getAttribute('href')); if (h) { n.href = h; n.target = '_blank'; n.rel = 'noopener noreferrer'; } }
-        if (ch.tagName === 'IMG') { const s = images && safeOutHref(ch.getAttribute('src')); if (!s || !/^https:/.test(s)) continue; n.src = s; n.alt = ch.getAttribute('alt') || ''; n.loading = 'lazy'; }
+        if (ch.tagName === 'IMG') { const s = images && safeOutHref(ch.getAttribute('src')); if (!s || !/^https:/.test(s)) continue; n.loading = 'lazy'; n.referrerPolicy = 'no-referrer'; n.alt = ch.getAttribute('alt') || ''; n.src = s; }
         if (ch.tagName === 'TD' || ch.tagName === 'TH') for (const a of ['colspan', 'rowspan']) if (/^\d{1,2}$/.test(ch.getAttribute(a) || '')) n.setAttribute(a, ch.getAttribute(a));
         copy(ch, n); to.appendChild(n);
       }
@@ -102,6 +112,17 @@ const Kit = (() => {
     let name = safeName(f.title); if (f.ext && !name.toLowerCase().endsWith('.' + f.ext)) name += '.' + f.ext;
     return [...dirs, name].join('/');
   };
+  /** Give repeated paths a number, so two files with the same name both survive a download: "Slides.pdf", "Slides (2).pdf" */
+  const uniquePaths = (paths) => {
+    const used = new Set();
+    return paths.map((path) => {
+      const [, stem, ext] = /^(.*?)(\.[^./]{1,8})?$/.exec(path);
+      let name = path;
+      for (let n = 2; used.has(name.toLowerCase()); n++) name = `${stem} (${n})${ext || ''}`;
+      used.add(name.toLowerCase());
+      return name;
+    });
+  };
   const saveBlob = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
   const canPickFolder = () => typeof window.showDirectoryPicker === 'function';
   async function writeIn(root, path, data) {
@@ -112,11 +133,7 @@ const Kit = (() => {
   async function existsIn(root, path) {
     try { const p = path.split('/'); let d = root; for (const seg of p.slice(0, -1)) d = await d.getDirectoryHandle(seg); return (await (await d.getFileHandle(p[p.length - 1])).getFile()).size > 0; } catch { return false; }
   }
-  async function fetchFile(f) {
-    const r = await fetch(fileUrl(f), { credentials: 'include' });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return new Uint8Array(await r.arrayBuffer());
-  }
+  const fetchFile = async (f) => new Uint8Array(await (await Data.file(fileUrl(f))).arrayBuffer());
 
   const progressBar = (label) => `<div class="bar" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>`;
   function updateProgress(bar, done, total) {
@@ -125,6 +142,6 @@ const Kit = (() => {
     bar.firstElementChild.style.width = percentage + '%';
   }
 
-  return { esc, safeHref, safeOutHref, encPath, fileUrl, attachmentUrl, moduleHref, ago, range, cleanTitle, pageHead, blankNote, outGlyph, extBadge, previewKind, family, sanitizeInto, textPreviewInto, progressBar, updateProgress,
-    makeZip, crc32, safeName, filePath, saveBlob, canPickFolder, writeIn, existsIn, fetchFile };
+  return { VERSION, INCOMPLETE, icon, skelRows, esc, safeHref, safeOutHref, encPath, fileUrl, attachmentUrl, moduleHref, ago, range, cleanTitle, preview, pageHead, blankNote, outGlyph, extBadge, linkBadge, previewKind, family, sanitizeInto, textPreviewInto, progressBar, updateProgress,
+    makeZip, crc32, safeName, filePath, uniquePaths, saveBlob, canPickFolder, writeIn, existsIn, fetchFile };
 })();

@@ -57,6 +57,19 @@ A running log of decisions, findings and fixed bugs, so any agent can pick up wh
 - **2026-12-01 T15:** Announcement dates use the Singapore publication day. “Next Friday” means the Friday of the following Monday-start week. Approximate teaching-week ranges retain their Monday–Friday span until that span has passed. Ambiguous short slash pairs need a date cue. Calendar shows the matched wording.
 - **2026-12-01 T16:** All feedback badges count unseen local assignment feedback and any additional unread items reported by Brightspace. Home and Due share the existing local seen state. Grade comments have no new marker.
 - **2026-12-02 Dark mode:** Settings → Appearance saves the theme per browser. Light is the default, and resetting preferences restores it.
+- **2026-12-04 Outlook shortcut:** Home opens Outlook's mail URL with `realm=mymail.nyp.edu.sg` in a new tab, matching the destination of the NYP Student Portal shortcut's Outlook redirect. The generic Microsoft 365 mailbox URL led to NYP's signed-out screen in student testing.
+- **2026-12-25 v1.0.0 (polish release, graded separately for UI, accessibility and code):**
+  - **Saved data survives outages.** 403 and 404 mean "nothing there"; offline, 429 and 5xx keep the saved copy. Deadline sources fall back one by one, and a record with gaps is stored with `partial: true`, so it's shown as incomplete (also after a reload) and checked again on the next page.
+  - **Drawing never waits for the network** (`{ wait: false }` → `pending`). Background updates redraw only markup that changed.
+  - **Read baselines are per course** (`pref:seededNews`), set the first time a course's announcements load. Courses read before 1.0 keep their unread marks.
+  - **Settings change in one IndexedDB transaction** (`Prefs.update`), and tabs tell each other over a `BroadcastChannel` (setting names only, no data).
+  - **Suggested dates** that have passed are hidden. Added dates can be removed.
+  - **HTML files preview in an unsandboxed iframe on purpose.** A sandbox without `allow-same-origin` would block the page's own images and styles, which need the session cookie. Brightspace shows the same files on the same origin.
+  - **SVG attachments don't preview**, because an SVG opened from a `blob:` address can run scripts.
+  - **Controls are 40–52px.** Raising every 40px button to 44px was considered and left out: WCAG AA doesn't need it, and the views are dense on purpose.
+  - **NYP printer booking will be its own project** (Indy's decision). It submits bookings, and Lightspace only reads.
+  - **Appearance** is Light, Dark or Match my device. The setting keeps its old name, `pref:darkMode` (false, true or 'system'), so earlier choices carry over.
+  - **Tested in Firefox and with Segoe-width type** as well as Chrome with Inter. CI runs both browsers.
 
 ## Findings (from a real student account, anonymised)
 - **API versions:** LE 1.100, LP 1.64.
@@ -74,6 +87,13 @@ A running log of decisions, findings and fixed bugs, so any agent can pick up wh
 - **2026-11-30 Repeated titles:** announcement previews repeated the title. Fixed with `Core.dropLeadingTitle`.
 - **2026-11-30 Wrong "No Week 7 module" cards:** shown for courses that aren't week-based. Fixed with `Core.isWeekBased`.
 - **2026-11-30 Blocked test page:** a fixture containing `</script>` escaped the harness script and its `alert()` blocked headless Chrome. Fixtures are now escaped with `<`.
+- **2026-12-25 Deadlines wiped by a failed refresh:** each source's `.catch(() => [])` saved an empty list over good data, and Home said "Nothing due". Grades had the same fault.
+- **2026-12-25 "Signed out" never cleared:** the flag was set once and never reset. Any successful request now clears it.
+- **2026-12-25 Announcement list jumped to the top:** opening an item rebuilt the whole tab. `paintAll` keeps scroll positions.
+- **2026-12-25 One bad date froze Home:** an announcement without a valid date threw while drawing, which left the loading placeholders up for good.
+- **2026-12-25 Sync sometimes never started:** if data landed while the app was starting, the first rebuild was overtaken and returned early, so quizzes and feedback counts weren't fetched. `refreshView` now waits for the newest rebuild.
+- **2026-12-25 A tab left open overnight** kept showing yesterday as today. `watchClock` moves it on.
+- **2026-12-25 Quiz windows read as one day:** a window opening on an earlier day showed "08:00–10:00" on its last day. `Core.dueTime` now says "until 10:00".
 
 ## Open questions
 - Whether `EventType` codes are the same across all event kinds (seen so far: 2 / 3 / 6).

@@ -8,8 +8,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -17,6 +17,7 @@ jobs:
       - run: npm test
       - run: npm run smoke
       - run: npm run build
+      - run: npm run smoke:dist
       - name: Check the tag matches the userscript version
         run: |
           v=$(grep -m1 '@version' dist/lightspace.meta.js | awk '{print $3}')

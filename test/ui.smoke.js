@@ -1,31 +1,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const path = require('node:path');
-const { chromium } = require('playwright-core');
 const { buildHarness } = require('./harness.js');
 const { sampleAttachments } = require('./fixtures.js');
-
-function storedZipEntries(zip) {
-  const entries = new Map();
-  let offset = 0;
-  while (zip.readUInt32LE(offset) === 0x04034b50) {
-    const size = zip.readUInt32LE(offset + 18);
-    const nameSize = zip.readUInt16LE(offset + 26);
-    const extra = zip.readUInt16LE(offset + 28);
-    const name = zip.toString('utf8', offset + 30, offset + 30 + nameSize);
-    const first = offset + 30 + nameSize + extra;
-    entries.set(name, zip.subarray(first, first + size));
-    offset = first + size;
-  }
-  return entries;
-}
-
-const chrome = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || [
-  path.join(process.env.PROGRAMFILES || '', 'Google/Chrome/Application/chrome.exe'),
-  path.join(process.env['PROGRAMFILES(X86)'] || '', 'Microsoft/Edge/Application/msedge.exe'),
-  '/usr/bin/chromium', '/usr/bin/google-chrome',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-].find((candidate) => fs.existsSync(candidate));
+const { launch, isFirefox, storedZipEntries } = require('./browser.js');
 
 async function saveColdManualMode(context, harness) {
   const cold = await context.newPage();
@@ -59,7 +36,7 @@ async function saveColdManualMode(context, harness) {
 async function run() {
   const html = fs.readFileSync(buildHarness(), 'utf8');
   const harness = 'https://lightspace.test/d2l/home';
-  const browser = await chromium.launch(chrome ? { executablePath: chrome } : {});
+  const browser = await launch();
   const context = await browser.newContext({ viewport: { width: 1440, height: 1024 }, acceptDownloads: true });
   const external = [];
   await context.route(/^https?:/, (request) => {
@@ -91,7 +68,8 @@ async function run() {
       return [...root.querySelectorAll('button, a, input, select')].flatMap((control) => {
         if (!control.getClientRects().length || control.closest('.ann-html')) return [];
         const height = (control.closest('label') || control).getBoundingClientRect().height;
-        return height < 40 ? [`${control.tagName} ${control.textContent.trim() || control.getAttribute('aria-label') || control.id} (${height}px)`] : [];
+        return height < 39.9 ? [ // allows for rounding while a menu animates
+          `${control.tagName} ${control.textContent.trim() || control.getAttribute('aria-label') || control.id} (${height}px)`] : [];
       });
     });
     assert.deepEqual(small, [], 'Targets under 40 px on ' + name);
@@ -105,19 +83,27 @@ async function run() {
 
   try {
     await route('#/settings'); await heading('Settings');
-    const darkMode = page.getByRole('checkbox', { name: 'Dark mode', exact: true });
+    const theme = (name) => page.getByRole('radio', { name, exact: true });
     const colorScheme = () => page.locator('html').evaluate((root) => getComputedStyle(root).colorScheme);
-    assert.equal(await darkMode.isChecked(), false);
-    await darkMode.check();
+    const savedTheme = (value) => page.waitForFunction(async (want) => (await fixture.stored('pref:darkMode'))?.v === want, value);
+    assert.equal(await theme('Light').isChecked(), true);
+    await theme('Dark').check();
     assert.equal(await colorScheme(), 'dark');
-    await page.waitForFunction(async () => (await fixture.stored('pref:darkMode'))?.v === true);
+    await savedTheme(true);
     await page.reload(); await heading('Settings');
-    assert.equal(await darkMode.isChecked(), true);
+    assert.equal(await theme('Dark').isChecked(), true);
     assert.equal(await colorScheme(), 'dark');
-    await darkMode.uncheck();
-    assert.equal(await darkMode.isChecked(), false);
+    await theme('Match my device').check();
     assert.equal(await colorScheme(), 'normal');
-    await page.waitForFunction(async () => (await fixture.stored('pref:darkMode'))?.v === false);
+    await savedTheme('system');
+    const shows = (want) => page.waitForFunction((scheme) => getComputedStyle(document.documentElement).colorScheme === scheme, want);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await shows('dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await shows('normal');
+    await theme('Light').check();
+    assert.equal(await colorScheme(), 'normal');
+    await savedTheme(false);
     await page.getByRole('link', { name: 'Skip to content' }).press('Enter');
     await focused('main h1');
     assert.equal(await nav('#/settings').getAttribute('aria-current'), 'page');
@@ -135,6 +121,16 @@ async function run() {
     await heading('Good afternoon, Alex');
     assert.equal(await nav('#/').getAttribute('aria-current'), 'page');
     await checkView('home');
+    const outlook = page.getByRole('link', { name: 'Outlook (opens in a new tab)', exact: true });
+    const outlookUrl = 'https://www.outlook.com/mail/?realm=mymail.nyp.edu.sg';
+    const outlookTabReady = page.waitForEvent('popup');
+    await outlook.click();
+    const outlookTab = await outlookTabReady;
+    await outlookTab.waitForURL(outlookUrl);
+    assert.equal(await outlookTab.evaluate(() => window.opener), null);
+    assert.equal(hash(), '#/');
+    await outlookTab.close();
+    assert.deepEqual(external.splice(0), [outlookUrl]);
     await page.keyboard.press('g'); await page.keyboard.press('c'); await heading('November 2026');
     for (const tag of ['input', 'div']) {
       await page.evaluate((name) => {
@@ -155,7 +151,7 @@ async function run() {
 
     await route('#/'); await heading('Good afternoon, Alex');
     await page.getByRole('button', { name: /Sample practice test guide/ }).click();
-    await page.getByRole('link', { name: /Read .* in full/ }).waitFor();
+    await page.getByRole('link', { name: /^Open in course: / }).waitFor();
     await focused('[data-a=news][aria-expanded=true]');
     await page.locator('.sem > button').click();
     await focused('#semester-options [aria-current=true]');
@@ -214,7 +210,15 @@ async function run() {
     const frameHandle = await iframe.elementHandle();
     const sideHandle = await nav('#/').elementHandle();
     await nav('#/').focus();
+    // A background update that changes nothing leaves the page alone. One that changes a badge redraws it and keeps focus.
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('lightspace:update', { detail: { key: 'test' } })));
+    await page.waitForTimeout(400);
+    assert.equal(await sideHandle.evaluate((link) => link.isConnected), true);
+    await page.evaluate(async () => {
+      const saved = (await fixture.cache.getRec('news:200112')).v;
+      await fixture.cache.setRec('news:200112', [...saved, { ...saved[0], id: 99, title: 'Late notice', text: '', at: '2026-11-30T05:00:00Z' }]);
+      window.dispatchEvent(new CustomEvent('lightspace:update', { detail: { key: 'news:200112' } }));
+    });
     await page.waitForFunction((oldLink) => !oldLink.isConnected, sideHandle);
     await focused('.side a[href="#/"]');
     await page.waitForFunction((frame) => frame === document.querySelector('#c-preview iframe'), frameHandle);
@@ -254,12 +258,14 @@ async function run() {
       fixture.savedFiles = [];
       window.showDirectoryPicker = async () => directory('');
     });
-    await page.locator('#course-download').click();
-    await page.locator('[data-a=c-folder-root]').click();
-    await page.waitForFunction(() => fixture.savedFiles.length > 1);
-    const writtenFiles = await page.evaluate(() => fixture.savedFiles);
-    assert.ok(writtenFiles.every((file) => file.path.startsWith('AB1C55 Data Analysis/') && file.length > 0));
-    await focused('#course-download');
+    if (!isFirefox) { // Firefox has no folder picker, so the button isn’t offered there
+      await page.locator('#course-download').click();
+      await page.locator('[data-a=c-folder-root]').click();
+      await page.waitForFunction(() => fixture.savedFiles.length > 1);
+      const writtenFiles = await page.evaluate(() => fixture.savedFiles);
+      assert.ok(writtenFiles.every((file) => file.path.startsWith('AB1C55 Data Analysis/') && file.length > 0));
+      await focused('#course-download');
+    }
     await moduleRow.press('Enter');
     await page.waitForURL('**/content/m:18');
     await page.locator('#c-preview h2').getByText('Week 8: Scatter Plot & Correlation Analysis').waitFor();
@@ -318,8 +324,8 @@ async function run() {
     assert.equal(pdfDownload.suggestedFilename(), pdfName);
     assert.deepEqual(fs.readFileSync(await pdfDownload.path()), Buffer.from(sampleAttachments[0].binary, 'base64'));
     await attachmentPanel.getByRole('button', { name: /^Restricted sample/ }).click();
-    const errorsInAttachments = attachmentPanel.getByRole('alert');
-    await errorsInAttachments.getByText(/Couldn't load this file/).waitFor();
+    const errorsInAttachments = attachmentPanel.locator('.attachment-error');
+    await errorsInAttachments.getByText(/Couldn’t load this file/).waitFor();
     assert.ok(await page.evaluate((url) => fixture.revoked.includes(url), imagePreview));
     const zipReady = page.waitForEvent('download');
     await attachmentPanel.getByRole('button', { name: 'Download all (ZIP)' }).click();
@@ -329,9 +335,9 @@ async function run() {
     const entries = storedZipEntries(fs.readFileSync(await zip.path()));
     assert.deepEqual([...entries.keys()], [pdfName, jpgName]);
     for (const file of sampleAttachments.slice(0, 2)) assert.deepEqual(entries.get(file.name), Buffer.from(file.binary, 'base64'));
-    await attachmentPanel.getByText(/2 files could not be loaded/).waitFor();
+    await attachmentPanel.getByText(/2 files couldn’t be loaded/).waitFor();
     assert.equal(await errorsInAttachments.count(), 2);
-    assert.equal(await attachmentPanel.locator('.attachment-entry').filter({ hasText: 'Removed sample' }).getByRole('alert').count(), 1);
+    assert.equal(await attachmentPanel.locator('.attachment-entry').filter({ hasText: 'Removed sample' }).locator('.attachment-error').count(), 1);
     await pdfButton.click();
     await attachmentFrame.waitFor();
     const lastPreview = await attachmentFrame.getAttribute('src');
@@ -388,12 +394,17 @@ async function run() {
     await page.getByRole('button', { name: /1 December.*Practice quiz/ }).click();
     await page.getByRole('region', { name: 'Selected day' }).getByText('Practice quiz').waitFor();
     const calendarSuggestions = page.getByRole('region', { name: 'Found in announcements' });
-    await calendarSuggestions.getByText('Matched "this Friday, 2pm"', { exact: true }).waitFor();
-    await calendarSuggestions.getByText(/Week of Mon 23 Nov/).waitFor();
+    await calendarSuggestions.getByText('Matched “this Friday, 2pm”', { exact: true }).waitFor();
+    await calendarSuggestions.getByText(/Week of Mon 7 Dec/).waitFor();
     const rangeSuggestion = calendarSuggestions.locator('.cal-suggestion').filter({ hasText: 'Sample Assessment' });
     await rangeSuggestion.getByRole('button', { name: /^Add / }).click();
     await page.getByRole('button', { name: /^Added / }).waitFor();
-    await focused('[data-a=cal-add][aria-disabled=true]');
+    await focused('[data-a=cal-add][aria-pressed=true]');
+    await page.getByRole('button', { name: /^Added / }).click();
+    await page.getByRole('button', { name: /^Added / }).waitFor({ state: 'detached' });
+    await page.waitForFunction(async () => !Object.keys((await fixture.stored('pref:calendarAdds')).v).length);
+    await rangeSuggestion.getByRole('button', { name: /^Add / }).click();
+    await focused('[data-a=cal-add][aria-pressed=true]');
     await page.reload();
     await page.getByRole('button', { name: /^Added / }).waitFor();
     const added = page.getByRole('button', { name: /30 November.*Sample Assessment/ });
@@ -595,7 +606,7 @@ async function run() {
     const visitCalls = await courseCalls();
     assert.equal(visitCalls, 2);
     await page.getByRole('button', { name: /Sample practice test guide/ }).click();
-    await page.getByRole('link', { name: /Read .* in full/ }).waitFor();
+    await page.getByRole('link', { name: /^Open in course: / }).waitFor();
     await nav('#/settings').click(); await heading('Settings');
     await page.waitForFunction((n) => fixture.calls.filter(({ url }) => url.includes('/enrollments/')).length > n, visitCalls);
     assert.equal(await courseCalls(), visitCalls + 1);
@@ -653,31 +664,31 @@ async function run() {
     assert.equal(await nameField.inputValue(), 'Alex Example');
     assert.equal(await manual.isChecked(), true);
     await reset.click(); await page.getByRole('button', { name: 'Reset now' }).click();
-    await page.getByText('Preferences reset.').waitFor();
+    await page.locator('main').getByText('Preferences reset.').waitFor();
     assert.equal(await nameField.inputValue(), '');
     assert.equal(await defaultMode.isChecked(), true);
     assert.ok(await page.evaluate(() => fixture.cache.getRec('courses')));
     assert.equal(await page.evaluate(() => fixture.cache.getRec('pref:semOverrides')), null);
     await nav('#/').click(); await heading('Good afternoon, Alex');
-    const dotColor = async (selector) => {
-      const color = await page.waitForFunction((selector) => {
+    const dotColor = async (selector, pseudo) => {
+      const color = await page.waitForFunction(([selector, pseudo]) => {
         const dot = document.querySelector(selector);
-        return dot && getComputedStyle(dot).backgroundColor;
-      }, selector);
+        return dot && getComputedStyle(dot, pseudo).backgroundColor;
+      }, [selector, pseudo]);
       return color.jsonValue();
     };
     const sidebarDot = '.side a[href="#/course/200111"] .dot';
     const homeDot = '.card[href^="#/course/200111"] .dot';
     const courseDot = '.manage-card[data-course="200111"] .dot';
-    const calendarDot = '.cal-day[data-k="2026-12-16"] .cal-chip.deadline .dot';
+    const calendarDot = '.cal-day[data-k="2026-12-16"] .cal-chip.deadline';
     const originalColor = await dotColor(sidebarDot);
     assert.equal(await dotColor(homeDot), originalColor);
     await nav('#/calendar').click();
     await page.getByRole('button', { name: 'Today', exact: true }).click();
     await page.getByRole('button', { name: 'Next month' }).click();
-    const assignmentChip = page.locator('.cal-chip.deadline[title="Assignment 1"]');
+    const assignmentChip = page.locator('.cal-chip.deadline[title^="Assignment 1 · "]');
     await assignmentChip.waitFor();
-    assert.equal(await dotColor(calendarDot), originalColor);
+    assert.equal(await dotColor(calendarDot, '::before'), originalColor);
     await nav('#/courses').click();
     assert.equal(await dotColor(courseDot), originalColor);
     await options('Problem Solving with Calculus').click();
@@ -693,7 +704,7 @@ async function run() {
     await nav('#/calendar').click();
     await page.getByRole('button', { name: 'Next month' }).click();
     await assignmentChip.waitFor();
-    assert.equal(await dotColor(calendarDot), movedColor);
+    assert.equal(await dotColor(calendarDot, '::before'), movedColor);
     await checkView('course-colours');
     await nav('#/').click();
     assert.equal(await dotColor(homeDot), movedColor);

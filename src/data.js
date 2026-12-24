@@ -21,20 +21,27 @@ const Data = (() => {
   const run = limiter(4);
   let signedOut = false;
 
+  const atSignIn = (r) => r.status === 401 || (r.redirected && /login|saml|microsoftonline/i.test(r.url));
+  function signedOutError(path) {
+    if (!signedOut) { signedOut = true; emit('signedout'); }
+    return new ApiError(401, path, 'signed-out');
+  }
+  /** A temporary failure: the saved copy is still the best answer. (403 and 404 are real answers from Brightspace.) */
+  const isOutage = (e) => !(e.status >= 400 && e.status < 500) || [401, 408, 429].includes(e.status);
+  const TIMEOUT = 30e3; // a request that never answers must not hold one of the four places for good
+
   /** GET JSON from Brightspace with the user's session. Retries network errors, 429 and 5xx once. */
   function get(path, { retries = 1 } = {}) {
     return run(async () => {
       for (let i = 0; ; i++) {
         let r;
-        try { r = await fetch(path, { credentials: 'include', headers: { Accept: 'application/json' } }); }
-        catch (e) { if (i < retries) { await sleep(500 * (i + 1)); continue; } throw new ApiError(0, path, 'network'); }
-        if (r.status === 401 || (r.redirected && /login|saml|microsoftonline/i.test(r.url))) {
-          if (!signedOut) { signedOut = true; emit('signedout'); }
-          throw new ApiError(401, path, 'signed-out');
-        }
+        try { r = await fetch(path, { credentials: 'include', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT) }); }
+        catch (e) { if (i < retries && e.name !== 'TimeoutError') { await sleep(500 * (i + 1)); continue; } throw e.name === 'TimeoutError' ? new ApiError(408, path, 'timeout') : new ApiError(0, path, 'network'); }
+        if (atSignIn(r)) throw signedOutError(path);
         if ((r.status === 429 || r.status >= 500) && i < retries) { await sleep(800 * (i + 1)); continue; }
         if (!r.ok) throw new ApiError(r.status, path);
         if (!(r.headers.get('content-type') || '').includes('json')) throw new ApiError(r.status, path, 'not-json');
+        if (signedOut) { signedOut = false; emit('signedin'); }
         return r.json();
       }
     });
@@ -64,7 +71,7 @@ const Data = (() => {
           if (x.ProductCode === 'le') V.le = x.LatestVersion;
           if (x.ProductCode === 'lp') V.lp = x.LatestVersion;
         }
-      } catch (e) { if (e.status === 401) throw e; /* keep defaults */ }
+      } catch (e) { inited = null; if (e.status === 401) throw e; /* use the defaults now, ask again next time */ }
     })();
     return inited;
   }
@@ -102,17 +109,35 @@ const Data = (() => {
       if (record) mem.set(k, record);
       return record;
     }
-    async function setRec(k, v, current = () => true) {
+    async function setRec(k, v, current = () => true, notes = {}) {
       const d = await db();
       await clearing;
       if (!current()) return null;
-      const rec = { v, at: Date.now() }; mem.set(k, rec);
+      const rec = { v, at: Date.now(), ...notes }; mem.set(k, rec);
       if (!d) return rec;
       await new Promise((res) => {
-        try { const tx = d.transaction('kv', 'readwrite'); tx.objectStore('kv').put(rec, k); tx.oncomplete = res; tx.onerror = res; } catch { res(); }
+        try { const tx = d.transaction('kv', 'readwrite'); tx.objectStore('kv').put(rec, k); tx.oncomplete = tx.onerror = tx.onabort = res; } catch { res(); }
       });
       return rec;
     }
+    /** Read, change and write one record in a single transaction, so two open tabs can't undo each other's changes. */
+    async function update(k, change) {
+      const d = await db();
+      await clearing;
+      let rec = null;
+      const next = (old) => { rec = { v: change(old ? old.v : undefined), at: Date.now() }; return rec; };
+      if (d) await new Promise((res) => {
+        try {
+          const tx = d.transaction('kv', 'readwrite'), store = tx.objectStore('kv'), rq = store.get(k);
+          rq.onsuccess = () => store.put(next(rq.result), k);
+          tx.oncomplete = tx.onerror = tx.onabort = res;
+        } catch { res(); }
+      });
+      if (!rec) next(mem.get(k));
+      mem.set(k, rec);
+      return rec;
+    }
+    const forget = (k) => mem.delete(k);
     function remove(matches) {
       generation++;
       const task = clearing.then(async () => {
@@ -135,7 +160,7 @@ const Data = (() => {
       clearing = task.catch(() => {});
       return task;
     }
-    return { getRec, setRec, remove, setMemoryOnly: (b) => { memoryOnly = !!b; } };
+    return { getRec, setRec, update, forget, remove, setMemoryOnly: (b) => { memoryOnly = !!b; } };
   })();
 
   const MIN = 60e3;
@@ -143,6 +168,7 @@ const Data = (() => {
   let policy = 'stale';
   const checked = new Set();
   const inFlight = new Map();
+  const failures = new Map(); // the last error for each resource that couldn't be read
   const beginVisit = () => checked.clear();
   function setPolicy(value) {
     const next = policies.includes(value) ? value : 'stale';
@@ -156,11 +182,14 @@ const Data = (() => {
   const clearSyncData = () => clearMatching((key) => key === 'courses' || key === 'me' || /^(toc|news|deadlines|updates|quizzes|grades):/.test(key));
   const resetPreferences = () => clearMatching((key) => key.startsWith('pref:'));
 
-  /** Manual requests await completion. Automatic requests render the saved data first. */
-  async function swr(key, maxAgeMs, fetcher, { force = false, grade = false } = {}) {
+  /**
+   * Manual requests await completion. Automatic requests return the saved data first.
+   * With wait: false, a resource that isn't saved yet returns { value: null, pending: true } at once; an update event follows.
+   */
+  async function swr(key, maxAgeMs, fetcher, { force = false, grade = false, wait = true } = {}) {
     const c = await Cache.getRec(key);
-    const cached = (stale = false) => c ? { value: c.v, at: c.at, stale } : { value: null, at: null, stale };
-    const fresh = c && (grade || policy === 'stale') && Date.now() - c.at < maxAgeMs;
+    const cached = (stale = false) => c ? { value: c.v, at: c.at, stale, partial: !!c.partial } : { value: null, at: null, stale, error: failures.get(key) };
+    const fresh = c && (grade || policy === 'stale') && Date.now() - c.at < (c.partial ? Math.min(maxAgeMs, 2 * MIN) : maxAgeMs);
     if (fresh && (grade || !force)) return cached();
     if (!force && (policy === 'manual' || (checked.has(key) && !inFlight.has(key)))) return cached();
     let job = inFlight.get(key);
@@ -170,25 +199,47 @@ const Data = (() => {
       const refresh = async () => {
         await init();
         if (!current()) return null;
-        const v = await fetcher();
-        const rec = await Cache.setRec(key, v, current);
+        const notes = {}; // a fetcher sets notes.partial when some of its sources failed, so the result is shown as such and checked again
+        const v = await fetcher(notes);
+        const rec = await Cache.setRec(key, v, current, notes);
+        failures.delete(key);
         if (rec && current()) emit('update', { key });
         return rec;
       };
       checked.add(key);
       inFlight.set(key, job);
-      job.pending = refresh().finally(() => { if (current()) inFlight.delete(key); });
+      job.pending = refresh().catch((e) => { failures.set(key, e); throw e; }).finally(() => { if (current()) inFlight.delete(key); });
     }
-    if (c && !force) { job.pending.catch((e) => emit('error', { key, error: e })); return cached(true); }
+    if (!force && (c || !wait)) {
+      job.pending.catch((e) => emit('error', { key, error: e }));
+      return { ...cached(true), pending: !c };
+    }
     const rec = await job.pending;
-    return rec ? { value: rec.v, at: rec.at, stale: false } : { value: null, at: null, stale: false };
+    return rec ? { value: rec.v, at: rec.at, stale: false, partial: !!rec.partial } : { value: null, at: null, stale: false };
   }
 
   // ---------- user's own settings (saved on this device) ----------
   const Prefs = {
     async get(name, dflt) { const r = await Cache.getRec('pref:' + name); return r ? r.v : dflt; },
-    async set(name, v) { await Cache.setRec('pref:' + name, v); emit('update', { key: 'pref:' + name }); },
+    async set(name, v) { await Cache.setRec('pref:' + name, v); changed(name); },
+    /** Change a setting from its latest saved value. `change` gets the current value (or `dflt`) and returns the new one. */
+    async update(name, dflt, change) {
+      const rec = await Cache.update('pref:' + name, (v) => change(v === undefined ? dflt : v));
+      changed(name);
+      return rec.v;
+    },
   };
+  // Other Lightspace tabs keep their own copy in memory. Tell them when a setting changes.
+  let tabs = null;
+  function watchTabs() {
+    if (tabs || typeof BroadcastChannel !== 'function') return;
+    tabs = new BroadcastChannel('lightspace');
+    tabs.onmessage = ({ data: name }) => { Cache.forget('pref:' + name); emit('update', { key: 'pref:' + name, otherTab: true }); };
+  }
+  function changed(name) {
+    emit('update', { key: 'pref:' + name });
+    tabs?.postMessage(name);
+  }
 
   const grades = (ou, o) => swr(`grades:${ou}`, 30 * MIN, async () => {
     const path = le(`/${ou}/grades`);
@@ -199,7 +250,7 @@ const Data = (() => {
       ]);
       return Core.releasedGrades(values, categories, setup, final);
     } catch (e) {
-      if (e.status === 401) throw e;
+      if (isOutage(e)) throw e; // keep the saved grades
       return { available: false };
     }
   }, { ...o, grade: true });
@@ -220,12 +271,22 @@ const Data = (() => {
 
   const toc = (ou, o) => swr(`toc:${ou}`, 15 * MIN, async () => Core.normalizeToc(await get(le(`/${ou}/content/toc`)), ou), o);
 
-  const news = (ou, o) => swr(`news:${ou}`, 15 * MIN, async () => (await get(le(`/${ou}/news/`)))
+  const news = (ou, o) => swr(`news:${ou}`, 15 * MIN, async () => (await get(le(`/${ou}/news/`)) || [])
     .filter((n) => !n.IsHidden && n.IsPublished !== false)
-    .map((n) => ({ id: n.Id, ou, title: n.Title, at: n.StartDate || n.CreatedDate, pinned: !!n.IsPinned,
-      text: Core.dropLeadingTitle(Core.stripHtml(n.Body && (n.Body.Html || n.Body.Text)), n.Title), html: (n.Body && n.Body.Html) || '',
+    .map((n) => ({ id: n.Id, ou, title: (n.Title || '').trim() || 'Untitled announcement', at: Core.validDate(n.StartDate) || Core.validDate(n.CreatedDate) || '', pinned: !!n.IsPinned,
+      text: Core.dropLeadingTitle(Core.stripHtml(n.Body && (n.Body.Html || n.Body.Text)), n.Title || ''), html: (n.Body && n.Body.Html) || '',
       files: (n.Attachments || []).map((x) => ({ id: x.FileId, name: x.FileName, size: x.Size ?? x.FileSize })), attachments: (n.Attachments || []).length,
       href: `/d2l/le/news/${ou}/${n.Id}/view` })), o);
+
+  /** Course file contents as a Blob. Shares the request limit until the last byte, and never mistakes the sign-in page for the file. */
+  const file = (path) => run(async () => {
+    // The time limit is for the first answer only: a large file may take as long as it needs.
+    const start = new AbortController(), timer = setTimeout(() => start.abort(), TIMEOUT);
+    const r = await fetch(path, { credentials: 'include', signal: start.signal }).finally(() => clearTimeout(timer));
+    if (atSignIn(r)) throw signedOutError(path);
+    if (!r.ok) throw new ApiError(r.status, path);
+    return r.blob();
+  });
 
   async function attachment(ou, newsId, fileId, signal) {
     await init();
@@ -246,7 +307,7 @@ const Data = (() => {
     (await paged(le(`/${ou}/quizzes/`))).filter((quiz) => !quiz.IsHidden && (quiz.QuizId ?? quiz.Id) != null)
       .map((quiz) => {
         const id = quiz.QuizId ?? quiz.Id;
-        return { id, title: quiz.Name || quiz.Title || '', text: Core.stripHtml(quiz.Description?.Text || quiz.Description?.Html || ''),
+        return { id, title: quiz.Name || quiz.Title || 'Untitled quiz', text: Core.stripHtml(quiz.Description?.Text || quiz.Description?.Html || ''),
           href: Core.deepLink('quiz', ou, id) };
       }), o);
 
@@ -258,48 +319,72 @@ const Data = (() => {
     return { from, to, fromKey: Core.dayKey(from), toKey: Core.dayKey(to) };
   };
 
-  async function folderItems(ou, fromKey) {
-    let folders;
-    try { folders = await get(le(`/${ou}/dropbox/folders/`)); } catch { return []; }
-    return Promise.all(folders.filter((f) => !f.IsHidden).map(async (f) => {
+  async function folderItems(ou, fromKey, savedItem, notes) {
+    const folders = await get(le(`/${ou}/dropbox/folders/`));
+    return Promise.all((folders || []).filter((f) => !f.IsHidden).map(async (f) => {
       let subs = null;
-      if (f.DueDate && Core.dayKey(f.DueDate) >= fromKey) {
-        try { subs = await get(le(`/${ou}/dropbox/folders/${f.Id}/submissions/mysubmissions/`)); } catch { subs = null; }
+      if (Core.validDate(f.DueDate) && Core.dayKey(f.DueDate) >= fromKey) {
+        try { subs = await get(le(`/${ou}/dropbox/folders/${f.Id}/submissions/mysubmissions/`)); }
+        catch (e) {
+          if (e.status === 401 || e.status === 0) throw e;
+          if (isOutage(e)) {
+            notes.partial = true;
+            const { submitted, statusKnown, hasFeedback, score, feedbackHtml, feedbackText } = savedItem(f) || {};
+            if (statusKnown) return { ...Core.normalizeFolder(f, ou, null), submitted, statusKnown, hasFeedback, score, feedbackHtml, feedbackText };
+          }
+        }
       }
       return Core.normalizeFolder(f, ou, subs);
     }));
   }
 
   const deadlineKey = (sem) => `deadlines:${sem.key}:${sem.courses.map((course) => course.id).sort((a, b) => a - b).join(',')}`;
-  const deadlines = (sem, o) => swr(deadlineKey(sem), 15 * MIN, async () => {
+  const deadlines = (sem, o) => swr(deadlineKey(sem), 15 * MIN, async (notes) => {
     const ids = sem.courses.map((c) => c.id);
     if (!ids.length) return [];
     const csv = ids.join(','), w = semWindow(sem);
+    const saved = (await Cache.getRec(deadlineKey(sem)))?.v || [], outages = [];
+    /** One failing source must not erase its saved dates, or stop the others from updating. */
+    const orSaved = (request, mine) => request.catch((e) => {
+      if (!isOutage(e)) return [];
+      if (e.status === 401 || e.status === 0) throw e;
+      outages.push(e);
+      return saved.filter(mine);
+    });
+    const ours = (d) => ids.includes(Number(d.OrgUnitId));
     const [due, cal, folders] = await Promise.all([
-      paged(le(`/content/myItems/due/?orgUnitIdsCSV=${csv}`)).catch(() => []),
-      paged(le(`/calendar/events/myEvents/?orgUnitIdsCSV=${csv}&startDateTime=${w.from.toISOString()}&endDateTime=${w.to.toISOString()}`)).catch(() => []),
-      Promise.all(ids.map((ou) => folderItems(ou, w.fromKey))),
+      orSaved(paged(le(`/content/myItems/due/?orgUnitIdsCSV=${csv}`)).then((rows) => rows.filter(ours).map(Core.normalizeMyItem)),
+        (d) => d.source === 'myItems'),
+      orSaved(paged(le(`/calendar/events/myEvents/?orgUnitIdsCSV=${csv}&startDateTime=${w.from.toISOString()}&endDateTime=${w.to.toISOString()}`))
+        .then((rows) => rows.filter(ours).map(Core.normalizeEvent)), (d) => d.source === 'calendar'),
+      Promise.all(ids.map((ou) => {
+        const mine = (d) => d.source === 'dropbox' && Number(d.ou) === ou;
+        return orSaved(folderItems(ou, w.fromKey, (f) => saved.find((d) => mine(d) && d.entityId === f.Id), notes), mine);
+      })),
     ]);
-    return Core.pairWindows(Core.mergeDeadlines([due.filter((d) => ids.includes(Number(d.OrgUnitId))).map(Core.normalizeMyItem),
-      cal.filter((d) => ids.includes(Number(d.OrgUnitId))).map(Core.normalizeEvent), folders.flat()],
-      { fromKey: w.fromKey, toKey: w.toKey }));
+    if (outages.length === ids.length + 2) throw outages[0];
+    if (outages.length) notes.partial = true;
+    return Core.pairWindows(Core.mergeDeadlines([due, cal, folders.flat()], { fromKey: w.fromKey, toKey: w.toKey }));
   }, o);
 
   /** Refresh everything for one semester. onProgress({done, total, ou, error}) */
   async function syncSemester(sem, { force = false, onProgress } = {}) {
     const total = sem.courses.length + 1; let done = 0;
     const tick = (ou, error) => { done++; if (onProgress) onProgress({ done, total, ou, error }); };
-    await Promise.all([
-      ...sem.courses.map(async (c) => {
-        try { await Promise.all([toc(c.id, { force }), news(c.id, { force }),
-          quizzes(c.id, { force }).catch(() => null), updates(c.id, { force }).catch(() => null)]); tick(c.id); }
-        catch (e) { tick(c.id, e); }
-      }),
-      deadlines(sem, { force }).then(() => tick('deadlines'), (e) => tick('deadlines', e)),
-    ]);
+    // Requests queue in this order: content and announcements, then deadlines, then the extras Search and badges use.
+    const main = sem.courses.map((c) => Promise.all([toc(c.id, { force }), news(c.id, { force })]));
+    const dates = deadlines(sem, { force }).then(() => tick('deadlines'), (e) => tick('deadlines', e));
+    await Promise.all([dates, ...sem.courses.map(async (c, i) => {
+      try {
+        await main[i];
+        tick(c.id);
+        await dates;
+        await Promise.all([quizzes(c.id, { force }).catch(() => null), updates(c.id, { force }).catch(() => null)]);
+      } catch (e) { tick(c.id, e); }
+    })]);
   }
 
-  return { V, ApiError, get, paged, Cache, Prefs, swr, me, courses, toc, news, attachment, updates, grades, quizzes, deadlineKey, deadlines, semWindow, syncSemester,
-    beginVisit, setPolicy, clearSyncData, resetPreferences, get policy() { return policy; },
+  return { V, ApiError, get, paged, Cache, Prefs, swr, me, courses, toc, news, file, attachment, updates, grades, quizzes, deadlineKey, deadlines, semWindow, syncSemester,
+    watchTabs, beginVisit, setPolicy, clearSyncData, resetPreferences, get policy() { return policy; },
     isSignedOut: () => signedOut };
 })();

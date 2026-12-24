@@ -8,16 +8,16 @@ const CoursesView = (() => {
     const hidden = vm.hidden.has(course.id), pinned = vm.pinned.has(course.id);
     const button = (action, label, attrs = '') =>
       `<button type="button" role="${action === 'move' ? 'menuitemradio' : 'menuitem'}" data-a="manage-${action}" data-id="${course.id}" ${attrs}>${label}</button>`;
-    const choices = vm.semesters.map((s) => button('move', esc(s.label) + (s.key === sem.key ? ' ✓' : ''),
+    const choices = vm.semesters.map((s) => button('move', `<span>${esc(s.label)}</span>${s.key === sem.key ? Kit.icon('check') : ''}`,
       `data-k="${esc(s.key)}" aria-checked="${s.key === sem.key}"`)).join('');
     return `<div class="manage-options">
       ${hidden && !compact ? `<button type="button" class="btn" data-a="manage-hide" data-id="${course.id}" aria-label="Show ${esc(course.name)}">Show</button>` : ''}
       <button type="button" class="btn ghost ellipsis" data-a="manage-menu" data-id="${course.id}" aria-label="Options for ${esc(course.name)}"
-        aria-haspopup="menu" aria-expanded="${open}">⋯</button>
+        aria-haspopup="menu" aria-expanded="${open}">${Kit.icon('more', 18)}</button>
       ${open ? `<div role="menu" aria-label="Options for ${esc(course.name)}" class="menu manage-menu">
         ${button('pin', pinned ? 'Unpin from sidebar' : 'Pin to top of sidebar')}
         <div role="group" aria-labelledby="move-${course.id}"><div class="lbl" id="move-${course.id}">Move to semester</div>${choices}</div>
-        ${button('hide', hidden ? 'Show in Lightspace' : 'Hide from Lightspace')}</div>` : ''}
+        <hr>${button('hide', hidden ? 'Show in Lightspace' : 'Hide from Lightspace')}</div>` : ''}
     </div>`;
   }
 
@@ -32,13 +32,13 @@ const CoursesView = (() => {
     const info = [pinned && 'Pinned', hidden && 'Hidden', news && `${news} new announcement${news === 1 ? '' : 's'}`,
       feedback && `${feedback} new feedback`].filter(Boolean);
     let status = '';
-    if (upcoming) status = Core.fmtDay(upcoming.day) + ' · ' + upcoming.title;
+    if (upcoming) status = Core.fmtDay(upcoming.day) + ' · ' + (upcoming.title || 'Untitled');
     else if (course.end && Core.dayKey(course.end) < vm.today || sem.key !== 'other' && vm.curKey && sem.key < vm.curKey) status = 'Ended';
     else if (sem.key === vm.sem.key && vm.deadlines && !hidden) status = 'Nothing due';
     return `<article class="card manage-card${hidden ? ' is-hidden' : ''}" data-course="${course.id}">
       ${code(course)}<a class="manage-link" href="#/course/${course.id}">${esc(course.name)}</a>
       ${info.length ? `<small class="sub">${esc(info.join(' · '))}</small>` : ''}
-      <div class="manage-bottom"><small class="${upcoming ? 'warn' : ''}">${esc(status)}</small>${controls(course, sem, vm)}</div></article>`;
+      <div class="manage-bottom"><small class="${upcoming && upcoming.day <= Core.addDays(vm.today, 3) ? 'warn' : ''}">${esc(status)}</small>${controls(course, sem, vm)}</div></article>`;
   }
 
   function sections(vm) {
@@ -48,7 +48,7 @@ const CoursesView = (() => {
       if (!courses.length) return [];
       const open = q || (disclosures.get(sem.key) ?? sem.key !== 'other');
       return [`<details class="manage-group" data-sem="${esc(sem.key)}" ${open ? 'open' : ''}>
-        <summary><strong>${esc(sem.label)}</strong>${sem.key === vm.curKey ? '<span class="pill ok">Current</span>' : ''}
+        <summary>${Kit.icon('right')}<strong>${esc(sem.label)}</strong>${sem.key === vm.curKey ? '<span class="pill ok">Current</span>' : ''}
         <span class="sub">${courses.length} ${courses.length === 1 ? 'course' : 'courses'}</span></summary>
         <div class="manage-grid">${courses.map((c) => courseCard(c, sem, vm)).join('')}</div></details>`];
     }).join('');
@@ -71,11 +71,14 @@ const CoursesView = (() => {
       ${controls(course, sem, vm, true)}</div>`)).join('')}</div>`;
   }
 
-  function onInput(e, vm, main) {
+  function onInput(e, vm, main, announce) {
     if (e.target.dataset.a !== 'manage-search') return;
     query = e.target.value;
     menuId = null;
-    main.querySelector('.manage-sections').innerHTML = sections(vm);
+    const box = main.querySelector('.manage-sections');
+    box.innerHTML = sections(vm);
+    const count = box.querySelectorAll('.manage-card').length;
+    announce(count ? `${count} ${count === 1 ? 'course' : 'courses'}.` : 'No matching courses.');
   }
 
   function onToggle(el) {
@@ -120,23 +123,24 @@ const CoursesView = (() => {
       if (menuId === id) { closeMenu(main, true); return; }
       menuId = id;
       await repaint();
-      main.querySelector('.manage-menu button')?.focus();
+      const menu = main.querySelector('.manage-menu');
+      if (menu?.getBoundingClientRect().bottom > window.innerHeight) menu.classList.add('up');
+      menu?.querySelector('button').focus();
       return;
     }
     el.disabled = true;
     if (action === 'manage-move') {
       const target = el.dataset.k ?? el.value;
       if (vm.semesters.some((sem) => sem.key === target)) {
-        const overrides = { ...await Data.Prefs.get('semOverrides', {}) };
-        if (target === course.semester.key) delete overrides[id]; else overrides[id] = target;
-        await Data.Prefs.set('semOverrides', overrides);
+        await Data.Prefs.update('semOverrides', {}, (saved) => {
+          const { [id]: _, ...rest } = saved;
+          return target === course.semester.key ? rest : { ...rest, [id]: target };
+        });
         disclosures.set(target, true);
       }
     } else if (action === 'manage-hide' || action === 'manage-pin') {
       const pref = action === 'manage-hide' ? 'hiddenCourses' : 'pinned';
-      const ids = new Set(await Data.Prefs.get(pref, []));
-      if (ids.has(id)) ids.delete(id); else ids.add(id);
-      await Data.Prefs.set(pref, [...ids]);
+      await Data.Prefs.update(pref, [], (ids) => ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
     }
     menuId = null;
     await refresh();
