@@ -271,10 +271,10 @@ const Data = (() => {
 
   const toc = (ou, o) => swr(`toc:${ou}`, 15 * MIN, async () => Core.normalizeToc(await get(le(`/${ou}/content/toc`)), ou), o);
 
-  const news = (ou, o) => swr(`news:${ou}`, 15 * MIN, async () => (await get(le(`/${ou}/news/`)))
+  const news = (ou, o) => swr(`news:${ou}`, 15 * MIN, async () => (await get(le(`/${ou}/news/`)) || [])
     .filter((n) => !n.IsHidden && n.IsPublished !== false)
-    .map((n) => ({ id: n.Id, ou, title: n.Title, at: n.StartDate || n.CreatedDate, pinned: !!n.IsPinned,
-      text: Core.dropLeadingTitle(Core.stripHtml(n.Body && (n.Body.Html || n.Body.Text)), n.Title), html: (n.Body && n.Body.Html) || '',
+    .map((n) => ({ id: n.Id, ou, title: (n.Title || '').trim() || 'Untitled announcement', at: Core.validDate(n.StartDate) || Core.validDate(n.CreatedDate) || '', pinned: !!n.IsPinned,
+      text: Core.dropLeadingTitle(Core.stripHtml(n.Body && (n.Body.Html || n.Body.Text)), n.Title || ''), html: (n.Body && n.Body.Html) || '',
       files: (n.Attachments || []).map((x) => ({ id: x.FileId, name: x.FileName, size: x.Size ?? x.FileSize })), attachments: (n.Attachments || []).length,
       href: `/d2l/le/news/${ou}/${n.Id}/view` })), o);
 
@@ -307,7 +307,7 @@ const Data = (() => {
     (await paged(le(`/${ou}/quizzes/`))).filter((quiz) => !quiz.IsHidden && (quiz.QuizId ?? quiz.Id) != null)
       .map((quiz) => {
         const id = quiz.QuizId ?? quiz.Id;
-        return { id, title: quiz.Name || quiz.Title || '', text: Core.stripHtml(quiz.Description?.Text || quiz.Description?.Html || ''),
+        return { id, title: quiz.Name || quiz.Title || 'Untitled quiz', text: Core.stripHtml(quiz.Description?.Text || quiz.Description?.Html || ''),
           href: Core.deepLink('quiz', ou, id) };
       }), o);
 
@@ -321,9 +321,9 @@ const Data = (() => {
 
   async function folderItems(ou, fromKey, savedItem, notes) {
     const folders = await get(le(`/${ou}/dropbox/folders/`));
-    return Promise.all(folders.filter((f) => !f.IsHidden).map(async (f) => {
+    return Promise.all((folders || []).filter((f) => !f.IsHidden).map(async (f) => {
       let subs = null;
-      if (f.DueDate && Core.dayKey(f.DueDate) >= fromKey) {
+      if (Core.validDate(f.DueDate) && Core.dayKey(f.DueDate) >= fromKey) {
         try { subs = await get(le(`/${ou}/dropbox/folders/${f.Id}/submissions/mysubmissions/`)); }
         catch (e) {
           if (e.status === 401 || e.status === 0) throw e;
@@ -377,9 +377,9 @@ const Data = (() => {
     await Promise.all([dates, ...sem.courses.map(async (c, i) => {
       try {
         await main[i];
+        tick(c.id);
         await dates;
         await Promise.all([quizzes(c.id, { force }).catch(() => null), updates(c.id, { force }).catch(() => null)]);
-        tick(c.id);
       } catch (e) { tick(c.id, e); }
     })]);
   }

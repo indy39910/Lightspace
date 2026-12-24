@@ -73,7 +73,7 @@ const CourseView = (() => {
       <div class="ch-top"><div><nav class="breadcrumb sub" aria-label="Breadcrumb"><ol><li><a class="link" href="#/">Home</a></li>${d.sem ? `<li>${esc(d.sem.label)}</li>` : ''}<li aria-current="page">${esc(c.code)}</li></ol></nav>
         <h1 class="h ch-title"><span class="dot" style="background:${c.color};width:12px;height:12px" aria-hidden="true"></span>${esc(c.name)}</h1></div>
         <div class="row-gap">${d.at && Date.now() - d.at > 15 * 60 * 1000 ? `<span class="sub">Synced ${Kit.ago(d.at)}</span>` : ''}
-          <details class="course-download"><summary class="btn" id="course-download">Download… <span aria-hidden="true">▾</span></summary><div class="menu">
+          <details class="course-download"><summary class="btn" id="course-download">Download ${Kit.icon('down')}</summary><div class="menu">
           <button data-a="c-zip-root">Download as ZIP</button>${Kit.canPickFolder() ? '<button data-a="c-folder-root">Save to folder…</button>' : ''}</div></details>
           <a class="btn ghost" href="${esc(Kit.safeHref(`/d2l/home/${c.id}`))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>
       <nav class="tabs" aria-label="Course sections">${tabs.map(([k, l, n]) => `<a href="#/course/${c.id}/${k}" aria-current="${tab === k ? 'page' : 'false'}" class="${tab === k ? 'on' : ''}"${k === 'grades' && feedback ? ` aria-label="Grades · ${feedback} new"` : ''}>${l}${n ? `<span class="pill ${k === 'due' ? 'warn' : k === 'grades' ? 'ok' : ''}">${n}</span>` : ''}</a>`).join('')}</nav>
@@ -100,7 +100,7 @@ const CourseView = (() => {
       if (n.kind === 'module') {
         const pill = r.current ? '<span class="pill warn">This week</span>' : r.next ? '<span class="pill">Next</span>' : '';
         return `<button class="tr${sel ? ' sel' : ''}" role="treeitem" ${positionAttrs} aria-expanded="${r.open}" aria-selected="${sel}" data-a="c-mod" data-id="${esc(n.id)}" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad}px">
-          <span class="chev" aria-hidden="true">${r.open ? '▾' : '▸'}</span><span class="tt"><b>${esc(Kit.cleanTitle(n.title))}</b>${n.start && n.end ? `<small>${esc(Kit.range(n.start, n.end))}</small>` : ''}</span>${pill}</button>`;
+          <span class="chev">${Kit.icon('right')}</span><span class="tt"><b>${esc(Kit.cleanTitle(n.title))}</b>${n.start && n.end ? `<small>${esc(Kit.range(n.start, n.end))}</small>` : ''}</span>${pill}</button>`;
       }
       if (n.kind === 'link') return `<a class="tr" role="treeitem" ${positionAttrs} href="${esc(Kit.safeHref(n.href))}" target="_blank" rel="noopener" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad + 18}px">
           ${Kit.linkBadge}<span class="tt"><span>${esc(n.title)}</span></span><span class="pill">Brightspace</span>${Kit.blankNote}</a>`;
@@ -109,13 +109,13 @@ const CourseView = (() => {
     }).join('');
   }
 
-  const treeMessage = (d) => !d.tree ? "Couldn't read this course's content." : !d.tree.length ? 'No content in this course yet.' : st.rows.length ? '' : 'Nothing matches.';
+  const treeMessage = (d) => !d.tree ? "Couldn’t read this course’s content." : !d.tree.length ? 'No content in this course yet.' : st.rows.length ? '' : 'Nothing matches.';
 
   function contentShell(d) {
     const chips = [['all', 'All'], ['pdf', 'PDFs'], ['sheet', 'Sheets'], ['slides', 'Slides'], ['new', `New${d.newIds.size ? ` (${d.newIds.size})` : ''}`]];
     return `<div class="cv">
       <section class="tree-pane" aria-label="Course content">
-        <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <label class="search">${Kit.icon('search', 15)}
           <input id="c-filter" type="text" placeholder="Filter this course (/)" aria-label="Filter this course" value="${esc(st.filter)}"></label>
         <div class="chips" role="group" aria-label="Show" ${d.tree?.length ? '' : 'hidden'}>${chips.map(([k, l]) => `<button class="chip-b${st.chip === k ? ' on' : ''}" aria-pressed="${st.chip === k}" data-a="c-chip" data-k="${k}">${esc(l)}</button>`).join('')}</div>
         <div id="c-tree" class="tree" role="tree" aria-label="Modules">${st.treeMarkup = treeHTML(d)}</div>
@@ -147,7 +147,7 @@ const CourseView = (() => {
       ? { title: 'All of ' + d.course.name, children: d.tree, path: [], root: true } : selected;
     if (!item) {
       const topicHref = !isModule && /^\d+$/.test(id) ? Kit.safeHref(`/d2l/le/content/${d.course.id}/viewContent/${id}/View`) : '#';
-      const message = !d.tree ? "Brightspace didn't return this course's content." : isModule
+      const message = !d.tree ? "Brightspace didn’t return this course’s content." : isModule
         ? 'This module isn’t in the saved course content.' : 'This file isn’t in the saved course content.';
       return `<div class="empty pv-missing"><h2>Content unavailable</h2><p>${message}</p><p class="sub" role="status" data-content-refresh-status></p>
         <div class="row-gap"><button class="btn" data-a="c-refresh-content">Refresh course content</button>
@@ -169,7 +169,7 @@ const CourseView = (() => {
     if (f.kind === 'link') return `<p class="empty"><a class="link" href="${esc(Kit.safeHref(f.href))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></p>`;
     const url = Kit.fileUrl(f), kind = Kit.previewKind(f.ext);
     const head = `<div class="pv-head"><div style="min-width:0"><div class="sub">${esc(f.path.map(Kit.cleanTitle).join(' › '))}</div><h2 class="h pv-title">${esc(f.title)}</h2>
-        <div class="sub">${f.modified ? `Updated ${esc(Core.fmtDay(Core.dayKey(f.modified)))}` : ''}</div></div>
+        <div class="sub">${f.modified ? `Updated ${esc(Core.fmtDate(f.modified, d.today))}` : ''}</div></div>
       <div class="row-gap"><a class="btn pri" href="${esc(url)}" download>Download</a><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open in new tab${Kit.blankNote}</a></div></div>`;
     if (kind === 'pdf' || kind === 'page') return head + `<iframe class="pv-frame" src="${esc(url)}" title="${esc(f.title)}"></iframe>`;
     if (kind === 'image') return head + `<div class="pv-box"><img src="${esc(url)}" alt="${esc(f.title)}" style="max-width:100%;max-height:100%"></div>`;
@@ -184,7 +184,7 @@ const CourseView = (() => {
       const blob = await Data.file(Kit.fileUrl(f));
       Kit.textPreviewInto(box, await blob.slice(0, 200000).text(), f.ext);
       if (blob.size > 200000) box.insertAdjacentHTML('beforeend', '<p class="note">Preview stops here. Download the file to see the rest.</p>');
-    } catch (e) { box.textContent = e.status === 401 ? 'Sign in to Brightspace again to see this file.' : "Couldn't load this file. Try Open in new tab."; }
+    } catch (e) { box.textContent = e.status === 401 ? 'Sign in to Brightspace again to see this file.' : "Couldn’t load this file. Try Open in new tab."; }
   }
 
   function paintPreview(d, force) {
@@ -216,14 +216,14 @@ const CourseView = (() => {
 
   // ---------- announcements tab ----------
   function newsHTML(d) {
-    if (!d.news.length) return `<p class="empty" style="padding:24px 28px">${d.newsMissing ? "Couldn't load this course's announcements. Use Refresh to try again." : 'No announcements in this course.'}</p>`;
+    if (!d.news.length) return `<p class="empty" style="padding:24px 28px">${d.newsMissing ? "Couldn’t load this course’s announcements. Use Refresh to try again." : 'No announcements in this course.'}</p>`;
     const sel = d.news.find((n) => String(n.id) === String(st.newsSel)) || d.news[0];
     st.newsSel = sel.id;
     return `<div class="cv"><section class="tree-pane" aria-label="Announcement list">${d.news.map((n) => { const unseen = !d.seenNews.has(n.id);
       return `<button class="ann hov${n.id === sel.id ? ' sel' : ''}" data-a="c-news" data-id="${esc(n.id)}" aria-current="${n.id === sel.id}"><span class="u ${unseen ? 'unread' : 'seen'}" role="img" aria-label="${unseen ? 'Unread' : 'Seen'}"></span>
-        <span style="min-width:0;flex:1"><span style="display:flex;justify-content:space-between;gap:8px"><span style="font-weight:${unseen ? 600 : 500}">${esc(n.title)}</span><small class="sub" style="flex:none">${esc(Core.fmtDay(Core.dayKey(n.at)))}</small></span>
+        <span style="min-width:0;flex:1"><span style="display:flex;justify-content:space-between;gap:8px"><span style="font-weight:${unseen ? 600 : 500}">${esc(n.title)}</span><small class="sub" style="flex:none">${esc(Core.fmtDate(n.at, d.today))}</small></span>
         <span class="pv">${esc(Kit.preview(n.text))}</span></span></button>`; }).join('')}</section>
-      <article class="preview-pane reader" aria-label="Announcement"><div class="pv-head"><div><div class="sub">${esc(d.course.name)} · ${esc(Core.fmtDay(Core.dayKey(sel.at)))}</div><h2 class="h pv-title">${esc(sel.title)}</h2></div>
+      <article class="preview-pane reader" aria-label="Announcement"><div class="pv-head"><div><div class="sub">${esc([d.course.name, Core.fmtDate(sel.at, d.today)].filter(Boolean).join(' · '))}</div><h2 class="h pv-title">${esc(sel.title)}</h2></div>
         <div class="row-gap"><a class="btn ghost" href="${esc(Kit.safeHref(sel.href))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>
         <div class="ann-html" id="c-ann"></div>
         ${sel.files?.length ? '<section class="panel attachment-panel" aria-labelledby="attachment-heading" id="c-attachments"></section>' : ''}</article></div>`;
@@ -239,8 +239,8 @@ const CourseView = (() => {
       const when = Core.dueTime(x);
       const what = x.role === 'window' ? 'Quiz window' : x.role === 'opens' ? 'Opens' : x.role === 'closes' ? 'Closes' : x.kind === 'quiz' ? 'Quiz due' : 'Due';
       const key = doneKey(x), done = d.done.has(key);
-      const status = x.kind === 'assignment' && x.statusKnown ? (x.submitted ? '<span class="chip ok">Submitted ✓</span>' : '<span class="chip warn">Not submitted</span>')
-        : `<button class="btn sm${done ? ' done' : ''}" data-a="c-done" data-k="${esc(doneKey(x))}" aria-pressed="${done}" aria-label="${done ? 'Done' : 'Mark done'}: ${esc(x.title)}">${done ? 'Done ✓' : 'Mark done'}</button>`;
+      const status = x.kind === 'assignment' && x.statusKnown ? (x.submitted ? `<span class="chip ok">Submitted ${Kit.icon('check', 12)}</span>` : '<span class="chip warn">Not submitted</span>')
+        : `<button class="btn sm${done ? ' done' : ''}" data-a="c-done" data-k="${esc(doneKey(x))}" aria-pressed="${done}" aria-label="${done ? 'Done' : 'Mark done'}: ${esc(x.title)}">${done ? 'Done ' + Kit.icon('check') : 'Mark done'}</button>`;
       const hasFeedback = x.kind === 'assignment' && x.hasFeedback;
       const open = hasFeedback && assignmentFeedbackOpen.has(key);
       const id = hasFeedback ? `due-feedback-${++nextFeedbackId}` : '';
@@ -249,17 +249,17 @@ const CourseView = (() => {
       const detail = hasFeedback ? `<div class="feedback-detail" id="${id}"${open ? '' : ' hidden'}>
         ${open && (x.feedbackHtml || x.feedbackText) ? `<div data-due-feedback="${esc(key)}"></div>` : '<p class="sub">No written feedback is available here.</p>'}</div>` : '';
       return `<div class="due-row"><div class="date"><span>${esc(Core.fmtDay(x.day).split(' ')[2])}</span><b class="h">${esc(Core.fmtDay(x.day).split(' ')[1])}</b></div>
-        <div style="min-width:0"><div class="tt">${esc(x.title)}${hasFeedback && !d.seenFeedback.has(key) ? ' <span class="pill ok">New</span>' : ''}</div><div class="sub">${esc(what)} · ${esc(when)} · ${esc(Core.relDays(d.today, x.day))}</div>${feedback}</div>
+        <div style="min-width:0"><div class="tt" title="${esc(x.title)}">${esc(x.title)}${hasFeedback && !d.seenFeedback.has(key) ? ' <span class="pill ok">New</span>' : ''}</div><div class="sub">${esc(what)} · ${esc(when)} · ${esc(Core.relDays(d.today, x.day))}</div>${feedback}</div>
         <div class="due-actions">${status}<a class="link" href="${esc(Kit.safeHref(x.href))}" target="_blank" rel="noopener" aria-label="Open ${esc(x.title)} in Brightspace">Open ${Kit.outGlyph}${Kit.blankNote}</a></div>
         ${detail}</div>`;
     };
     const block = (label, items, cls) => !items.length ? '' : `<section class="due-group"><h2 class="lbl ${cls || ''}">${label} <span class="sub">· ${items.length}</span></h2>${items.map(row).join('')}</section>`;
-    if (d.dueMissing) return `<div class="course-inner due-wrap"><div class="panel"><p class="empty">Couldn't load this course's dates. Use Refresh to try again.</p></div></div>`;
+    if (d.dueMissing) return `<div class="course-inner due-wrap"><div class="panel"><p class="empty">Couldn’t load this course’s dates. Use Refresh to try again.</p></div></div>`;
     return `<div class="course-inner due-wrap">${d.datesIncomplete ? `<p class="banner" role="status">${Kit.INCOMPLETE}</p>` : ''}<div class="panel">${block('Past due date · not submitted', g.past, 'bad')}${block('This week', g.week, 'warn')}${block('Next 14 days', g.soon)}${block('Later', g.later)}${g.past.length + g.week.length + g.soon.length + g.later.length ? '' : '<p class="empty">Nothing due. Dates your lecturer adds in Brightspace show up here.</p>'}</div>
       ${pastAll.length ? `<details class="panel" data-earlier${earlierOpen ? ' open' : ''}><summary class="lbl">Earlier this semester · ${pastAll.length}</summary>${pastAll.map(row).join('')}</details>` : ''}
       ${d.feedbackCounts.more ? `<div class="panel"><a class="link" href="${esc(Kit.safeHref(d.course.homeUrl))}" target="_blank" rel="noopener">${d.feedbackCounts.more} more in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a>
         <p class="note">Brightspace still counts feedback as unread until you open it there.</p></div>` : ''}
-      <p class="note">Dates come from this course's assignment folders, quiz windows and calendar events. "Submitted" shows when Brightspace reports it; "Mark done" is a note for yourself, saved on this device.</p></div>`;
+      <p class="note">Dates come from this course’s assignment folders, quiz windows and calendar events. “Submitted” shows when Brightspace reports it; “Mark done” is a note for yourself, saved on this device.</p></div>`;
   }
 
   // ---------- render ----------
@@ -270,13 +270,13 @@ const CourseView = (() => {
 
   function gradesHTML(d) {
     const g = d.grades;
-    if (!g?.available) return `<div class="course-inner grades-wrap"><section class="panel"><h2>${d.gradesMissing ? "Couldn't load grades" : "Grades aren't available here"}</h2><p class="sub">${d.gradesMissing ? 'Use Refresh to try again, or open' : 'Open'} the course in Brightspace to check its gradebook.</p></section></div>`;
+    if (!g?.available) return `<div class="course-inner grades-wrap"><section class="panel"><h2>${d.gradesMissing ? "Couldn’t load grades" : "Grades aren’t available here"}</h2><p class="sub">${d.gradesMissing ? 'Use Refresh to try again, or open' : 'Open'} the course in Brightspace to check its gradebook.</p></section></div>`;
     const newIds = newGradeIds(d);
     const visible = [['points', 'Points'], ['weight', 'Weights']].filter(([key]) => g.rows.some((row) => row[key]));
     const rows = g.rows.map((row) => {
       const key = `${d.course.id}:${row.id}`;
       const open = feedbackOpen.has(key), hasFeedback = row.feedback.html || row.feedback.text;
-      const date = Number.isFinite(Date.parse(row.released)) ? Core.fmtDay(Core.dayKey(row.released)) : '—';
+      const date = Core.fmtDate(row.released, d.today) || '—';
       return `<tr><td><strong>${esc(row.title)}</strong>${newIds.has(row.id) ? ' <span class="pill ok">New</span>' : ''}
         ${row.category ? `<small>${esc(row.category)}</small>` : ''}</td><td class="sub">${esc(date)}</td>
         <td><strong>${esc(row.displayed ?? '—')}</strong>${row.points && String(row.displayed).replace(/\s/g, '') !== row.points.join('/') ? `<small>Points ${esc(row.points.join(' / '))}</small>` : ''}
@@ -328,7 +328,7 @@ const CourseView = (() => {
     const route = c.route, ticket = ++rendering;
     const course = vm.allById[route.ou];
     if (!course) {
-      const [title, text] = vm.noCoursesSaved ? ["Couldn't load this course", "Your courses aren't saved yet, and Brightspace didn't answer."] : ['Course unavailable', "That course isn't in your enrolments."];
+      const [title, text] = vm.noCoursesSaved ? ["Couldn’t load this course", "Your courses aren’t saved yet, and Brightspace didn’t answer."] : ['Course unavailable', "That course isn’t in your enrolments."];
       ctx.preserveFocus(el, () => { el.innerHTML = `<div class="page"><h1 class="h">${title}</h1><section class="panel start"><p class="sub">${text}</p><div class="row-gap">
         <button class="btn pri" data-a="refresh">Refresh</button><a class="btn" href="#/">Back to Home</a></div></section></div>`; });
       st.key = null;

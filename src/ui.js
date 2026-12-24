@@ -6,15 +6,25 @@ const UI = (() => {
   :root{--bg:#F6F5F1;--side:#FBFAF7;--card:#fff;--line:#E2E0D8;--line2:#EEECE6;--ctl:#8E8A80;--ink:#16181D;--mute:#5B616E;
     --acc:#0F766E;--acc-ink:#0B5F58;--acc-soft:#E7F1EF;--warn:#92400E;--warn-soft:#FDEFD9;--bad:#9F1239;--ok:#166534;--ok-soft:#DDF3E4}
   *{box-sizing:border-box} html,body{margin:0;background:var(--bg);color:var(--ink)}
-  body{font:14px/1.45 Inter,ui-sans-serif,system-ui,"Segoe UI",Roboto,sans-serif}
+  body{font:14px/1.45 Inter,"Segoe UI Variable Text","Segoe UI",ui-sans-serif,system-ui,Roboto,sans-serif}
+  .due .w,.due-row,.badge,.pill,.date,.cal-grid,.grades-table,.meta,.foot,.search-info small{font-variant-numeric:tabular-nums}
+  h1,h2,.card .m{text-wrap:balance} .note,.sub,.empty{text-wrap:pretty}
+  .icon{flex:none;vertical-align:-.16em}
   a{color:inherit;text-decoration:none} a:hover{color:var(--acc-ink)} button{font:inherit;color:inherit}
   :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
   :is(h1,h2)[tabindex="-1"]:focus{outline:none}
   .skip-link{position:fixed;top:8px;left:8px;z-index:20;transform:translateY(-150%)}
   .skip-link:focus{transform:none}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
-  @media(prefers-reduced-motion:reduce){.skel{animation:none!important} *{transition:none!important}}
-  .h{font-family:"Space Grotesk",Inter,ui-sans-serif,system-ui,sans-serif;letter-spacing:-.01em}
+  @media(prefers-reduced-motion:reduce){*,::before,::after,::backdrop{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}}
+  .btn,.hov,.tr,.chip-b,.link,.tabs a,.menu button,.search-result{transition:background-color .12s,border-color .12s,color .12s}
+  :root[data-lightspace-switching] *{transition:none!important}
+  .btn:not([disabled],[aria-disabled=true]):active,.chip-b:active{transform:translateY(1px)}
+  @keyframes appear{from{opacity:0;transform:translateY(-4px)}} @keyframes fade{from{opacity:0}} @keyframes spin{to{transform:rotate(360deg)}}
+  .menu{animation:appear .12s ease-out} .search-dialog[open]{animation:appear .14s ease-out} .search-dialog[open]::backdrop{animation:fade .14s ease-out}
+  [data-a=refresh][aria-disabled=true] .icon{animation:spin 1s linear infinite}
+  .sync-toast{position:fixed;right:24px;bottom:24px;z-index:9;width:min(360px,calc(100vw - 48px));box-shadow:0 10px 30px rgba(22,24,29,.14);animation:fade .2s}
+  .h{font-family:"Space Grotesk",Inter,"Segoe UI Variable Display","Segoe UI",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.01em}
   .app{display:flex;min-height:100vh}
   .side{flex:0 0 272px;background:var(--side);border-right:1px solid var(--line);padding:20px 14px 0;display:flex;flex-direction:column;gap:14px;position:sticky;top:0;height:100vh;overflow:auto;scroll-padding-bottom:130px}
   .side>*{flex:none}
@@ -27,6 +37,7 @@ const UI = (() => {
   .menu button{width:100%;min-height:44px;display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border:0;border-radius:8px;background:none;cursor:pointer;text-align:left}
   .sem .menu button{padding:6px 8px;gap:8px;font-size:13px;white-space:nowrap}
   .sem ul{list-style:none;margin:0}
+  .menu .icon-check{color:var(--acc-ink)}
   .menu button[aria-current=true],.menu button[aria-checked=true]{background:var(--acc-soft);font-weight:600}
   .hov:hover,.menu button:hover{background:#ECEBE5}
   .navl{display:flex;flex-direction:column;gap:2px}
@@ -40,6 +51,8 @@ const UI = (() => {
   .search-dialog::backdrop{background:rgba(22,24,29,.38)}
   .search-top,.search-scopes,.search-dialog footer{display:flex;align-items:center;gap:12px;padding:8px 18px;border-bottom:1px solid var(--line2)}
   .search-dialog input{flex:1;min-width:0;min-height:44px;font:inherit;font-size:17px;font-weight:500;border:0;border-radius:6px;padding:4px 8px;background:none;color:inherit}
+  .search-dialog input:focus-visible{outline:none} .search-top:focus-within:not(:has(button:focus-visible)){box-shadow:inset 0 -2px 0 var(--acc)}
+  #search-results:empty{display:none} .search-hint{margin:0;padding:22px 24px 24px;color:var(--mute)} .search-hint b{color:var(--ink);font-weight:600}
   ::placeholder{color:var(--mute);opacity:1}
   .search-more{margin:4px 10px 8px}
   .search-dialog input::-webkit-search-cancel-button{display:none}
@@ -152,8 +165,7 @@ const UI = (() => {
   .manage-group+.manage-group{margin-top:16px}
   .manage-group summary{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;list-style:none}
   .manage-group summary::-webkit-details-marker{display:none}
-  .manage-group summary::before{content:"›";color:var(--mute);width:14px}
-  .manage-group[open] summary::before{content:"⌄"}
+  .manage-group summary>.icon{color:var(--mute);transition:transform .15s} .manage-group[open]>summary>.icon,.tr[aria-expanded=true] .icon{transform:rotate(90deg)}
   .manage-group summary strong{font-size:18px;font-weight:600}
   .manage-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:10px}
   .manage-card{position:relative;gap:7px;padding:14px 16px}.manage-card:focus-within{border-color:var(--ctl)}
@@ -167,7 +179,7 @@ const UI = (() => {
   .manage-bottom>small{font-size:12px;color:var(--mute)}.manage-bottom>small.warn{color:var(--warn)}
   .manage-options{position:relative;z-index:1}
   .manage-options .btn{min-height:40px}
-  .manage-options .btn.ellipsis{width:40px;padding:0;justify-content:center;color:var(--mute);font-size:18px}
+  .manage-options .btn.ellipsis{width:40px;padding:0;justify-content:center;color:var(--mute)}
   .manage-options:has([aria-expanded=true]){z-index:3}
   .manage-menu{left:auto;top:100%;right:0;width:240px}
   .manage-menu.up{top:auto;bottom:100%}
@@ -189,13 +201,15 @@ const UI = (() => {
   .sync-option{padding:0 8px;border-radius:8px}
   .sync-option:hover{background:var(--side)}.sync-option small{display:block}
   .settings-actions{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+  .theme-options{display:flex;flex-wrap:wrap;gap:4px 20px} .theme-options .sync-option{padding:0 8px 0 0}
   .settings-wrap .danger{border-color:var(--bad);color:var(--bad)}
   .settings-confirm{padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--side);display:grid;gap:8px}
   .settings-keys{display:grid;grid-template-columns:160px 1fr;gap:8px 16px;margin:0;font-size:13px;align-items:center}
   .settings-keys dd{margin:0}
   .settings-shortcut-label{margin-bottom:4px;font-weight:500}
   @media(max-width:940px){.settings-course{grid-template-columns:minmax(130px,1fr) minmax(130px,1fr) 56px 40px}}
-  @media(max-width:1060px){.cal-verb{display:none}.cal-chip{padding-inline:4px}}
+  
+  .cal-day{container-type:inline-size} @container (max-width:92px){.cal-verb{display:none}}
   @media(max-width:1120px){.manage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @media(max-width:1280px){.cal-layout{grid-template-columns:minmax(0,1fr)}.cal-aside{grid-template-columns:repeat(2,minmax(0,1fr))}.cal-aside>[aria-label='Found in announcements']{grid-column:1/-1;order:1}}
   .crs{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border-radius:8px}
@@ -246,7 +260,7 @@ const UI = (() => {
   .chip{font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;white-space:nowrap} .chip.ok{color:var(--ok);background:var(--ok-soft)} .chip.warn{color:var(--warn);background:var(--warn-soft)}
   .ann{display:flex;gap:10px;padding:10px 8px;margin:2px -8px 0;border-radius:8px;border:0;background:none;width:calc(100% + 16px);text-align:left;cursor:pointer}
   .tree-pane .ann{margin:2px 0 0;width:100%}
-  .ann.sel,.tr.sel{box-shadow:inset 3px 0 0 var(--acc)} .ann.sel{background:var(--acc-soft)}
+  .ann,.tr{position:relative} .ann.sel::before,.tr.sel::before{content:"";position:absolute;left:0;top:7px;bottom:7px;width:3px;border-radius:3px;background:var(--acc)} .ann.sel{background:var(--acc-soft)}
   .u.seen{border:1.5px solid var(--ctl)} .u.unread{background:var(--acc)}
   .ann .u{flex:none;margin-top:6px;width:8px;height:8px;border-radius:50%}
   .ann .pv{display:block;font-size:13px;color:var(--mute);line-height:1.4;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -264,7 +278,8 @@ const UI = (() => {
   .banner{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:10px;margin:0;background:var(--warn-soft);color:#7C2D12;font-size:13px}
   .foot-alert{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;padding:4px 10px;margin:0 -10px;border-radius:8px;background:var(--warn-soft);color:var(--warn);font-weight:500}
   .foot-alert a{display:inline-flex;align-items:center;min-height:40px;text-decoration:underline;color:inherit}
-  .skel{background:linear-gradient(90deg,#EEECE6,#F6F5F1,#EEECE6);background-size:200% 100%;animation:sk 1.2s infinite;border-radius:8px;height:120px}
+  .skel{background:linear-gradient(90deg,#EEECE6,#F6F5F1,#EEECE6);background-size:200% 100%;animation:sk 1.6s linear infinite;border-radius:8px;height:120px}
+  .skel-row{display:grid;align-content:center}
   @keyframes sk{to{background-position:-200% 0}}
   /* course view */
   main.course{height:100vh;display:flex;flex-direction:column;min-width:0}
@@ -288,7 +303,7 @@ const UI = (() => {
   .tree{display:flex;flex-direction:column;gap:1px}
   .tr{display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 8px;border:0;border-radius:7px;background:none;cursor:pointer;text-align:left;width:100%}
   .tr:hover{background:#F1F0EB;color:inherit} .tr.sel{background:var(--acc-soft)}
-  .tr .chev{flex:none;width:14px;color:var(--mute);font-size:11px}
+  .tr .chev{flex:none;display:flex;width:14px;color:var(--mute)}
   .tr .tt{flex:1;min-width:0;display:flex;flex-direction:column;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .tr .tt>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;line-height:1.35} .tr .tt b{font-weight:600;line-height:1.3} .tr .tt small{font-size:12px;color:var(--mute)}
   .preview-pane{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px;padding:18px 24px;overflow:auto}
@@ -330,7 +345,7 @@ const UI = (() => {
   .due-row:first-of-type{border-top:0}
   .date{text-align:center;line-height:1.1} .date span{display:block;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase} .date b{font-size:22px;font-weight:600}
   details.panel summary{cursor:pointer;min-height:40px;display:flex;align-items:center}
-  .page a:not(.card,.due,.file,.search-result),.cal-event a,.cal-suggestion a,.course-inner .panel>a,.settings-course>a,.attachment-preview a{display:inline-flex;align-items:center;min-height:40px}
+  .page a:not(.card,.due,.file,.search-result),.cal-event a,.cal-suggestion a,.course-inner .panel>a,.settings-course>a,.attachment-preview a{display:inline-flex;align-items:center;gap:4px;min-height:40px}
   .settings-course select{appearance:none;padding-right:28px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%235B616E'/%3E%3C/svg%3E") no-repeat right 8px center}
   /* narrow windows and browser zoom */
   @media(max-width:900px){.side{flex-basis:208px;padding-inline:10px}.page,.course-inner{padding:20px 18px}.ch{padding-inline:18px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -486,10 +501,10 @@ const UI = (() => {
     const count = (vm.deadlines || []).filter((d) => Core.intersectsDays(d, monday, Core.addDays(monday, 6))).length;
     return `<div class="brand">${Brand.wordmark('Lightspace', 'class="brand-word"')}</div>
       ${vm.noCoursesSaved ? '' : `<div class="sem">
-        <button type="button" data-a="sem" aria-expanded="${S.semOpen}" ${S.semOpen ? 'aria-controls="semester-options"' : ''}><span><span class="lbl" style="display:block;font-size:11px">Semester</span><b>${esc(s.label)}</b></span><span aria-hidden="true">▾</span></button>
-        ${S.semOpen ? `<ul class="menu" id="semester-options">${vm.semesters.filter((x) => x.courses.length || x.key === s.key).map((x) => `<li><button data-a="pick" data-k="${esc(x.key)}" ${x.key === s.key ? 'aria-current="true"' : ''}><span>${esc(x.label)}${x.key === s.key ? ' ✓' : ''}</span><small style="color:var(--mute)">${((n) => n + (n === 1 ? ' course' : ' courses'))(x.courses.filter((course) => !vm.hidden.has(course.id)).length)}</small></button></li>`).join('')}</ul>` : ''}
+        <button type="button" data-a="sem" aria-expanded="${S.semOpen}" ${S.semOpen ? 'aria-controls="semester-options"' : ''}><span><span class="lbl" style="display:block;font-size:11px">Semester</span><b>${esc(s.label)}</b></span>${Kit.icon('down', 16)}</button>
+        ${S.semOpen ? `<ul class="menu" id="semester-options">${vm.semesters.filter((x) => x.courses.length || x.key === s.key).map((x) => `<li><button data-a="pick" data-k="${esc(x.key)}" ${x.key === s.key ? 'aria-current="true"' : ''}><span>${esc(x.label)} ${x.key === s.key ? Kit.icon('check') : ''}</span><small style="color:var(--mute)">${((n) => n + (n === 1 ? ' course' : ' courses'))(x.courses.filter((course) => !vm.hidden.has(course.id)).length)}</small></button></li>`).join('')}</ul>` : ''}
       </div>`}
-      <button class="btn side-search" data-a="search" aria-haspopup="dialog" aria-keyshortcuts="Control+K"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
+      <button class="btn side-search" data-a="search" aria-haspopup="dialog" aria-keyshortcuts="Control+K">${Kit.icon('search', 15)}<span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
         <div class="navl primary">${nav.map(([view, label]) => {
         const active = S.route.view === view;
         return `<a class="crs hov${active ? ' on' : ''}" href="#/${view === 'home' ? '' : view}" ${active ? 'aria-current="page"' : ''}><span class="t"><b>${label}</b></span>${view === 'calendar' && count ? `<span class="pill warn"><span aria-hidden="true">${count} this week</span><span class="sr-only">${count} due this week</span></span>` : ''}</a>`;
@@ -508,7 +523,7 @@ const UI = (() => {
       <div class="foot">
         ${S.signedOut ? '<div class="foot-alert"><span>Signed out of Brightspace</span><a href="/d2l/home">Sign in</a></div>'
           : S.error && S.route.view !== 'home' ? `<div class="foot-alert"><span>${esc(S.error)}</span></div>` : ''}
-        <div class="row"><span data-sync-text>${S.syncing ? 'Syncing…' : vm.syncedAt ? `Synced ${Kit.ago(vm.syncedAt)}` : ''}</span><button class="btn sm" data-a="refresh" aria-disabled="${!!S.syncing}">Refresh</button></div>
+        <div class="row"><span data-sync-text>${S.syncing ? 'Syncing…' : vm.syncedAt ? `Synced ${Kit.ago(vm.syncedAt)}` : ''}</span><button class="btn sm" data-a="refresh" aria-disabled="${!!S.syncing}">${Kit.icon('refresh')}Refresh</button></div>
         <a class="link" href="/d2l/home">Open in Brightspace ${Kit.outGlyph}</a>
       </div>`;
   }
@@ -518,14 +533,14 @@ const UI = (() => {
     return `<section aria-labelledby="tw"><div class="ph" style="margin-bottom:6px"><h2 id="tw">${vm.isCurrent && vm.week ? (vm.cards.some((card) => card.kind === 'recent') ? 'This week' : `Week ${vm.week} in your courses`) : 'Your courses'}</h2></div>
       <div class="cards">${vm.cards.map((k) => {
         const c = k.course, head = `<span class="c"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span><span class="course-label" title="${esc(c.name)}">${esc(c.name)}</span><span class="course-code">· ${esc(c.code)}</span></span>`;
-        if (k.kind === 'loading') return `<div class="card" aria-busy="true">${head}<div class="skel" style="height:48px"></div></div>`;
-        if (k.kind === 'missing') return `<a class="card" href="#/course/${c.id}">${head}<span class="m">Not loaded yet</span><span class="d">This course's content isn't saved. Use Refresh to try again.</span><span class="cta">Open course →</span></a>`;
+        if (k.kind === 'loading') return `<div class="card" aria-busy="true">${head}<div class="skel" style="height:19px;width:80%"></div><div class="skel" style="height:19px;width:45%"></div><div style="height:19px"></div></div>`;
+        if (k.kind === 'missing') return `<a class="card" href="#/course/${c.id}">${head}<span class="m">Not loaded yet</span><span class="d">This course’s content isn’t saved. Use Refresh to try again.</span><span class="cta">Open course ${Kit.icon('go')}</span></a>`;
         if (k.kind === 'week') return `<a class="card" href="#/course/${c.id}/content/m:${esc(k.mod.id)}">${head}<span class="m">${esc(Kit.cleanTitle(k.mod.title))}</span>
-          <span class="d">${esc(Kit.range(k.mod.start, k.mod.end))}${k.files ? ` · ${k.files} file${k.files > 1 ? 's' : ''}` : ''}</span><span class="cta">Open week →</span></a>`;
+          <span class="d">${esc(Kit.range(k.mod.start, k.mod.end))}${k.files ? ` · ${k.files} file${k.files > 1 ? 's' : ''}` : ''}</span><span class="cta">Open week ${Kit.icon('go')}</span></a>`;
         if (k.kind === 'gap') return `<a class="card" href="#/course/${c.id}">${head}<span class="m">No Week ${vm.week} module</span>
-          <span class="d">${k.latest ? `Latest: ${esc(Kit.cleanTitle(k.latest.title))}` : ''}${k.latest && k.next ? '<br>' : ''}${k.next ? `Next: ${esc(Kit.cleanTitle(k.next.title))}, from ${esc(Core.fmtDay(k.next.start))}` : ''}</span><span class="cta">Open course →</span></a>`;
+          <span class="d">${k.latest ? `Latest: ${esc(Kit.cleanTitle(k.latest.title))}` : ''}${k.latest && k.next ? '<br>' : ''}${k.next ? `Next: ${esc(Kit.cleanTitle(k.next.title))}, from ${esc(Core.fmtDay(k.next.start))}` : ''}</span><span class="cta">Open course ${Kit.icon('go')}</span></a>`;
         return `<a class="card" href="#/course/${c.id}">${head}<span class="m">Recently updated</span>
-          <span class="d">${k.files.length ? k.files.map((f) => esc(f.title)).join('<br>') : 'No dated files'}</span><span class="cta">Open course →</span></a>`;
+          <span class="d">${k.files.length ? k.files.map((f) => esc(f.title)).join('<br>') : 'No dated files'}</span><span class="cta">Open course ${Kit.icon('go')}</span></a>`;
       }).join('')}</div></section>`;
   }
 
@@ -533,14 +548,14 @@ const UI = (() => {
     const c = vm.allById[d.ou] || { name: 'Course', color: '#5B616E' };
     const when = Core.dueTime(d);
     const what = d.role === 'window' ? 'Quiz window' : d.role === 'opens' ? `${d.kind === 'quiz' ? 'Quiz' : 'Item'} opens` : d.role === 'closes' ? 'Closes' : d.kind === 'quiz' ? 'Quiz due' : 'Due';
-    const status = d.kind !== 'assignment' && vm.done.has(Core.doneKey(d)) ? '<span class="chip ok">Done ✓</span>' : d.kind === 'assignment' && d.statusKnown ? (d.submitted ? `<span class="chip ok">Submitted ✓</span>` : `<span class="chip warn">Not submitted</span>`) : `<span class="sub cap">${esc(Core.relDays(vm.today, d.day))}</span>`;
+    const status = d.kind !== 'assignment' && vm.done.has(Core.doneKey(d)) ? `<span class="chip ok">Done ${Kit.icon('check', 12)}</span>` : d.kind === 'assignment' && d.statusKnown ? (d.submitted ? `<span class="chip ok">Submitted ${Kit.icon('check', 12)}</span>` : `<span class="chip warn">Not submitted</span>`) : `<span class="sub cap">${esc(Core.relDays(vm.today, d.day))}</span>`;
     return `<a class="due hov" href="${esc(Kit.safeHref(d.href))}" target="_blank" rel="noopener">
       <span class="w" style="color:${d.day <= Core.addDays(vm.today, 3) ? 'var(--warn)' : 'var(--ink)'}">${esc(Core.fmtDay(d.day))}<br><span style="font-weight:500;color:var(--mute)">${esc(when)}</span></span>
-      <span style="min-width:0"><span class="tt">${esc(d.title)}</span><span class="mt"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span>${esc(c.name)} · ${esc(what)}</span></span>${status}${Kit.blankNote}</a>`;
+      <span style="min-width:0"><span class="tt" title="${esc(d.title)}">${esc(d.title)}</span><span class="mt"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span>${esc(c.name)} · ${esc(what)}</span></span>${status}${Kit.blankNote}</a>`;
   }
 
   function duePanel(vm) {
-    if (!vm.groups) return `<section class="panel" aria-labelledby="due" aria-busy="${vm.duePending}"><div class="ph"><h2 id="due">Due in the next 14 days</h2></div>${vm.duePending ? '<div class="skel"></div>' : `<p class="empty">Deadlines aren't loaded. Use Refresh to try again.</p>`}</section>`;
+    if (!vm.groups) return `<section class="panel" aria-labelledby="due" aria-busy="${vm.duePending}"><div class="ph"><h2 id="due">Due in the next 14 days</h2></div>${vm.duePending ? Kit.skelRows(5, 56) : `<p class="empty">Deadlines aren’t loaded. Use Refresh to try again.</p>`}</section>`;
     const g = vm.groups, block = (label, items, color) => items.length ? `<div class="grp"><div class="lbl" style="color:${color || 'var(--mute)'}">${label}</div>${items.map((d) => dueRow(vm, d)).join('')}</div>` : '';
     const body = block('Past due date · not submitted', g.past, 'var(--bad)') + block('This week', g.week, 'var(--warn)') + block('Next 14 days', g.soon);
     const shown = g.past.length + g.week.length + g.soon.length;
@@ -548,7 +563,7 @@ const UI = (() => {
     return `<section class="panel" aria-labelledby="due"><div class="ph"><h2 id="due">Due in the next 14 days</h2></div>
       ${body || `<p class="empty">Nothing due in the next 14 days.</p>`}${laterBlock}
       ${vm.datesIncomplete ? `<p class="note warn" role="status">${Kit.INCOMPLETE}</p>` : ''}
-      <p class="note">From assignment folders, quiz windows and the Brightspace calendar. Quizzes your lecturer hasn't given dates in Brightspace can't appear here.</p></section>`;
+      <p class="note">From assignment folders, quiz windows and the Brightspace calendar. Quizzes your lecturer hasn’t given dates in Brightspace can’t appear here.</p></section>`;
   }
 
   const NEWS_SHOWN = 6;
@@ -559,9 +574,9 @@ const UI = (() => {
       ${news.length ? news.map((n) => { const c = vm.allById[n.ou] || {}; const unseen = !vm.seen.has(n.id), open = S.open.has('n' + n.id);
         return `<button class="ann hov" data-a="news" data-id="${esc(n.id)}" aria-expanded="${open}"><span class="u ${unseen ? 'unread' : 'seen'}" role="img" aria-label="${unseen ? 'Unread' : 'Seen'}"></span>
           <span style="min-width:0;flex:1"><span style="display:block;font-weight:${unseen ? 600 : 500}">${esc(n.title)}</span>${open ? '' : `<span class="pv">${esc(Kit.preview(n.text))}</span>`}
-          <span class="meta">${esc(c.name || '')} · ${esc(Core.relDays(vm.today, Core.dayKey(n.at)).replace(/^in /, ''))}</span></span></button>
-          ${open ? `<div class="ann-body"><div class="ann-html" data-news-body="${esc(n.id)}"></div><div style="margin-top:8px">${n.attachments ? `<span class="sub">${n.attachments} attachment${n.attachments === 1 ? '' : 's'} · </span>` : ''}<a class="link" href="#/course/${n.ou}/news/${n.id}" aria-label="Open in course: ${esc(n.title)}">Open in course <span aria-hidden="true">→</span></a></div></div>` : ''}`; }).join('')
-        : vm.newsPending ? '<div class="skel"></div>' : `<p class="empty">${vm.newsMissing ? "Announcements aren't loaded. Use Refresh to try again." : 'No announcements this semester.'}</p>`}
+          <span class="meta">${esc([c.name, n.at && Core.relDays(vm.today, Core.dayKey(n.at)).replace(/^in /, '')].filter(Boolean).join(' · '))}</span></span></button>
+          ${open ? `<div class="ann-body"><div class="ann-html" data-news-body="${esc(n.id)}"></div><div style="margin-top:8px">${n.attachments ? `<span class="sub">${n.attachments} attachment${n.attachments === 1 ? '' : 's'} · </span>` : ''}<a class="link" href="#/course/${n.ou}/news/${n.id}" aria-label="Open in course: ${esc(n.title)}">Open in course ${Kit.icon('go')}</a></div></div>` : ''}`; }).join('')
+        : vm.newsPending ? Kit.skelRows(NEWS_SHOWN, 102) : `<p class="empty">${vm.newsMissing ? "Announcements aren’t loaded. Use Refresh to try again." : 'No announcements this semester.'}</p>`}
       ${vm.allNews.length > NEWS_SHOWN ? `<button class="link" data-a="newsAll" aria-expanded="${!!S.allNews}">${S.allNews ? 'Show fewer' : `Show all ${vm.allNews.length}`}</button>` : ''}</section>`;
   }
 
@@ -597,13 +612,13 @@ const UI = (() => {
     const greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
     const dateLine = new Intl.DateTimeFormat('en-GB', { timeZone: Core.TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
     return `<div class="page">
-      ${S.signedOut ? `<div class="banner" role="alert"><b>You've been signed out of Brightspace.</b><span style="flex:1">Sign in on the usual NYP page, then come back.</span><a class="btn" href="/d2l/home">Sign in</a></div>` : ''}
+      ${S.signedOut ? `<div class="banner" role="alert"><b>You’ve been signed out of Brightspace.</b><span style="flex:1">Sign in on the usual NYP page, then come back.</span><a class="btn" href="/d2l/home">Sign in</a></div>` : ''}
       ${S.error ? `<div class="banner" role="status"><span style="flex:1">${esc(S.error)}</span><button class="btn sm" data-a="refresh">Retry</button></div>` : ''}
       ${Kit.pageHead(dateLine + (vm.week > 0 ? ` · Week ${vm.week} of ${vm.sem.short}` : vm.isCurrent || vm.noCoursesSaved ? '' : ` · ${vm.sem.label}`), greet + (vm.first ? `, ${vm.first}` : ''),
         `<a class="btn outlook-link" href="${esc(Kit.safeOutHref('https://www.outlook.com/mail/?realm=mymail.nyp.edu.sg'))}" target="_blank" rel="noopener noreferrer">Outlook ${Kit.outGlyph}<span class="sr-only"> (opens in a new tab)</span></a>`)}
       ${visitSummary(vm)}
       ${vm.noCoursesSaved ? noCourses(vm) : ''}
-      ${S.syncing && vm.loading ? `<div class="panel" data-sync-panel><div class="ph"><h2>Getting your courses ready</h2><span class="sub" data-sync-count></span></div>${Kit.progressBar('Course sync')}<p class="note">This first sync reads every course once. After that, Lightspace opens instantly and refreshes in the background.</p></div>` : ''}
+      ${S.syncing && vm.loading ? `<div class="panel sync-toast" data-sync-panel><div class="ph"><h2>Getting your courses ready</h2><span class="sub" data-sync-count></span></div>${Kit.progressBar('Course sync')}<p class="note">Only the first visit takes this long. After that, Lightspace opens straight away.</p></div>` : ''}
       ${vm.noCoursesSaved ? '' : `${assessmentStrip(vm)}
       ${weekCards(vm)}
       <div class="grid">${duePanel(vm)}${newsPanel(vm)}${feedbackPanel(vm)}${filesPanel(vm)}</div>`}
@@ -613,7 +628,7 @@ const UI = (() => {
   function noCourses(vm) {
     if (S.signedOut) return '';
     const [title, text] = vm.coursesError
-      ? ["Couldn't reach Brightspace", 'Check your connection, then try again.']
+      ? ["Couldn’t reach Brightspace", 'Check your connection, then try again.']
       : ['No courses saved yet', 'Use Refresh to read your courses from Brightspace.'];
     return `<section class="panel start"><h2>${title}</h2><p class="sub">${text}</p><button class="btn pri" data-a="refresh">Refresh</button></section>`;
   }
@@ -679,13 +694,13 @@ const UI = (() => {
       const course = vm.byId[item.ou], announcement = item.sourceNewsId != null;
       const href = announcement ? `#/course/${course.id}/news/${encodeURIComponent(item.sourceNewsId)}` : Kit.safeHref(item.href);
       return `<a class="due hov" href="${esc(href === '#' ? '#/course/' + course.id + '/due' : href)}" ${!announcement && href !== '#' ? 'target="_blank" rel="noopener"' : ''}>
-        <span class="w cap">${esc(item.when)}</span><span><span class="tt">${esc(item.title)}</span><span class="mt">
+        <span class="w cap">${esc(item.when)}</span><span><span class="tt" title="${esc(item.title)}">${esc(item.title)}</span><span class="mt">
         <span class="dot" style="background:${course.color}" aria-hidden="true"></span>${esc(course.name)}${announcement ? ' · From an announcement' : ''}</span></span>
-        <span class="sub">${announcement ? 'Read →' : 'Open ↗'}</span>${!announcement && href !== '#' ? Kit.blankNote : ''}</a>`;
+        <span class="sub">${announcement ? 'Read ' + Kit.icon('go') : 'Open ' + Kit.outGlyph}</span>${!announcement && href !== '#' ? Kit.blankNote : ''}</a>`;
     }).join('');
-    const dates = vm.suggested ? `<p class="note">${vm.suggested} ${vm.suggested === 1 ? 'date' : 'dates'} found in announcements · <a href="#/calendar">Review on Calendar →</a></p>` : '';
+    const dates = vm.suggested ? `<p class="note">${vm.suggested} ${vm.suggested === 1 ? 'date' : 'dates'} found in announcements · <a href="#/calendar">Review on Calendar ${Kit.icon('go', 13)}</a></p>` : '';
     return `<section class="panel assessment-strip" aria-labelledby="assessments"><div class="ph"><h2 id="assessments">Next assessment</h2></div>
-      ${items || (vm.duePending ? '<div class="skel" style="height:56px"></div>' : `<p class="empty">${vm.deadlines ? 'Nothing dated yet.' : "Deadlines aren't loaded."}</p>`)}${dates}</section>`;
+      ${items || (vm.duePending ? Kit.skelRows(3, 56) : `<p class="empty">${vm.deadlines ? 'Nothing dated yet.' : "Deadlines aren’t loaded."}</p>`)}${dates}</section>`;
   }
 
   // ---------- render ----------
@@ -749,7 +764,20 @@ const UI = (() => {
     return true;
   }
   const ctx = { get route() { return S.route; }, navigate, refresh: () => later(), preserveFocus, announce, markFeedbackSeen, seedNews, refreshView };
+  /** The page must never be left blank or stuck on placeholders. The next successful render replaces this. */
+  function showFailure(error) {
+    console.error('Lightspace could not draw this page:', error?.name, error?.message);
+    painted.clear();
+    CourseView.state.key = null;
+    main.className = 'home';
+    main.innerHTML = `<div class="page"><h1 class="h">This page didn’t load</h1><section class="panel start"><p class="sub">Something in the course data tripped Lightspace up. Nothing in Brightspace has changed.</p>
+      <div class="row-gap"><a class="btn pri" href="/d2l/home?lightspace">Reload Lightspace</a><a class="btn" href="/d2l/home">Open Brightspace ${Kit.outGlyph}</a>
+      <a class="btn ghost" href="${SettingsView.REPO}/issues" target="_blank" rel="noopener noreferrer">Report a problem ${Kit.outGlyph}</a></div></section></div>`;
+  }
   async function render() {
+    try { await draw(); } catch (error) { showFailure(error); }
+  }
+  async function draw() {
     const vm = S.vm; if (!vm) return;
     const route = S.route, revision = ++renderRevision;
     preserveFocus(side, () => paint(side, sidebar(vm)), (before) =>
@@ -757,7 +785,7 @@ const UI = (() => {
     if (S.route.view === 'course') {
       if (main.className !== 'course') { main.className = 'course'; main.innerHTML = ''; painted.delete(main); CourseView.state.key = null; }
       await CourseView.render(main, vm, ctx);
-      if (route === S.route) document.title = `${(vm.allById[route.ou] || {}).name || 'Course'} · Lightspace`;
+      if (route === S.route) document.title = [{ news: 'Announcements', due: 'Due', grades: 'Grades' }[route.tab], (vm.allById[route.ou] || {}).name || 'Course', 'Lightspace'].filter(Boolean).join(' · ');
     } else if (S.route.view === 'home') {
       homeShownAt ??= Date.now();
       main.className = 'home'; document.title = 'Lightspace';
@@ -783,7 +811,14 @@ const UI = (() => {
     if (headingRoute === route) { headingRoute = null; focusHeading(); }
   }
 
+  let latestView = null;
+  /** Rebuild and draw. Resolves once the newest rebuild is on screen, even if a later one overtook this call. */
   async function refreshView() {
+    let run = latestView = rebuild();
+    await run;
+    while (run !== latestView) await (run = latestView);
+  }
+  async function rebuild() {
     const revision = ++viewRevision;
     try {
       const vm = await buildVM(S.route, S.semKey);
@@ -793,7 +828,8 @@ const UI = (() => {
       S.error = null;
     } catch (e) {
       if (revision !== viewRevision) return;
-      S.error = "Couldn't load your saved data. Use Refresh to try again.";
+      if (!S.vm) { showFailure(e); return; }
+      S.error = "Couldn’t update this page. You’re seeing the last copy.";
     }
     await render();
   }
@@ -831,12 +867,12 @@ const UI = (() => {
       const total = count + lists.length;
       S.syncing = { done, total };
       paintSync();
-      const onProgress = (progress) => { if (progress.error) failure = "Couldn't refresh some courses. You're seeing the saved copy."; S.syncing = { done: ++done, total }; paintSync(); };
+      const onProgress = (progress) => { if (progress.error) failure = "Couldn’t refresh some courses. You’re seeing the saved copy."; S.syncing = { done: ++done, total }; paintSync(); };
       const options = { force, onProgress };
       const grade = S.route.view === 'course' && force ? Data.grades(S.route.ou, { force }).catch(() => null) : null;
       await Promise.all([...lists.map((sem) => Data.syncSemester(sem, options)), grade]);
       if (!failure) S.fullSync = { at: Date.now(), count, seconds: Math.round((performance.now() - start) / 1000) };
-    } catch { failure = "Couldn't refresh. You're seeing the saved copy."; }
+    } catch { failure = "Couldn’t refresh. You’re seeing the saved copy."; }
     finally {
       clearTimeout(timer); timer = null;
       S.syncing = null;
@@ -945,11 +981,31 @@ const UI = (() => {
     }
   }
 
+  /** A tab left open keeps up with the date, and catches up when you come back to it. Only the last two cases ask Brightspace for anything. */
+  function watchClock() {
+    let hiddenAt = Date.now();
+    const catchUp = () => {
+      if (!S.vm || S.syncing) return;
+      if (S.signedOut) { Data.courses({ force: true }).catch(() => {}); return; } // one request shows whether you’ve signed in again
+      if (Date.now() - hiddenAt > 5 * 60e3) Data.beginVisit();
+      refreshView();
+    };
+    document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else catchUp(); });
+    window.addEventListener('online', () => { if (S.error && Data.policy !== 'manual') sync(true); });
+    setInterval(() => {
+      if (document.hidden || !S.vm || S.syncing) return;
+      if (S.vm.today !== Core.dayKey(new Date())) { refreshView(); return; }
+      const text = side.querySelector('[data-sync-text]');
+      if (text && S.vm.syncedAt) text.textContent = `Synced ${Kit.ago(S.vm.syncedAt)}`;
+    }, 60e3);
+  }
+
   async function mount(el) {
-    await SettingsView.loadAppearance();
+    SettingsView.applyHint(); // before the first paint, so dark mode never flashes white
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-    el.innerHTML = `<a class="btn pri skip-link" href="#lightspace-main">Skip to content</a><div class="sr-only" data-live role="status" aria-live="polite"></div><div class="app"><nav class="side" aria-label="Lightspace"></nav><main id="lightspace-main" class="home" tabindex="-1"><div class="page" aria-busy="true"><div class="skel"></div><div class="skel"></div></div></main></div>`;
+    el.innerHTML = `<a class="btn pri skip-link" href="#lightspace-main">Skip to content</a><div class="sr-only" data-live role="status" aria-live="polite"></div><div class="app"><nav class="side" aria-label="Lightspace"></nav><main id="lightspace-main" class="home" tabindex="-1"><div class="page" aria-busy="true"><div class="skel" style="height:60px;width:280px"></div><div class="skel" style="height:232px"></div></div></main></div>`;
     side = el.querySelector('.side'); main = el.querySelector('main');
+    await SettingsView.loadAppearance();
     live = el.querySelector('[data-live]');
     el.querySelector('.skip-link').addEventListener('click', (e) => {
       e.preventDefault(); focusHeading(); document.activeElement.scrollIntoView({ block: 'nearest' });
@@ -1007,6 +1063,7 @@ const UI = (() => {
     window.addEventListener('lightspace:signedout', () => { S.signedOut = true; render(); });
     window.addEventListener('lightspace:signedin', () => { S.signedOut = false; later(); });
     Data.watchTabs();
+    watchClock();
     S.route = parseRoute();
     lastVisit = await Data.Prefs.get('lastVisit', null);
     S.shortcuts = await Data.Prefs.get('singleKeyShortcuts', true);

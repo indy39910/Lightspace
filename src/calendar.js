@@ -122,7 +122,7 @@ const CalendarView = (() => {
     const visible = items.filter((item) => !filters.has(item.ou) && intersectsDays(item, from, until));
     model = { suggestions, visible, first: from, last: until };
     const selectedItems = byDay(items.filter((item) => !filters.has(item.ou)), selected);
-    const paging = control('month', '-1', '‹', 'aria-label="Previous month"') + control('today', '', 'Today') + control('month', '1', '›', 'aria-label="Next month"');
+    const paging = control('month', '-1', Kit.icon('left', 16), 'aria-label="Previous month"') + control('today', '', 'Today') + control('month', '1', Kit.icon('right', 16), 'aria-label="Next month"');
     const actions = `<div class="row-gap"><div class="cal-switch" role="group" aria-label="View">${['month', 'agenda'].map((m) => control('mode', m, m === 'month' ? 'Month' : 'Agenda', 'aria-pressed="' + (mode === m) + '"')).join('')}</div>
       <button class="btn" data-a="cal-export" title="${visible.length ? 'One-time export of the visible calendar' : 'Nothing to export in this view'}" ${visible.length ? '' : 'disabled'}>Download .ics</button></div>`;
     return `<div class="page calendar-wrap">
@@ -136,7 +136,7 @@ const CalendarView = (() => {
         const added = additions.has(Core.calendarId(item)), info = decorate(item);
         const timing = item.approx ? 'Week of ' + fmtDay(item.start) : itemTime(item);
         return `<div class="cal-suggestion">${dot(info)}<div><a href="#/course/${item.ou}/news/${esc(item.sourceNewsId)}"><strong>${esc(item.title)}</strong></a><small><b>${esc(timing)}</b> · ${esc(info.course)}</small>
-        <small>Matched "${esc(item.phrase)}"</small></div><button class="btn${added ? ' done' : ''}" data-a="cal-add" data-k="${i}" aria-pressed="${added}" aria-label="${added ? 'Added' : 'Add'} ${esc(item.title)}, ${esc(timing)}"${added ? ' title="Select to remove from Calendar"' : ''}>${added ? 'Added ✓' : 'Add'}</button></div>`;
+        <small>Matched “${esc(item.phrase)}”</small></div><button class="btn${added ? ' done' : ''}" data-a="cal-add" data-k="${i}" aria-pressed="${added}" aria-label="${added ? 'Added' : 'Add'} ${esc(item.title)}, ${esc(timing)}"${added ? ' title="Select to remove from Calendar"' : ''}>${added ? 'Added ' + Kit.icon('check') : 'Add'}</button></div>`;
       }).join('')}</section>` : ''}
       <section class="panel" aria-label="Calendar courses"><h2 class="lbl">Courses · ${ahead ? 'next 30 days' : esc(months.format(d))}</h2>${vm.visible.map((c) => `<label class="cal-filter"><input type="checkbox" data-a="cal-filter" data-k="${c.id}" aria-label="${esc(c.name)}" style="accent-color:${c.color}" ${filters.has(c.id) ? '' : 'checked'}><span>${esc(c.name)}</span><small>${((n) => n ? n + (n === 1 ? ' item' : ' items') : 'None')(items.filter((item) => item.ou === c.id && intersectsDays(item, ...counted)).length)}</small></label>`).join('')}
       <div class="cal-key"><span><i class="cal-chip deadline"></i>Deadline from Brightspace</span><span><i class="cal-chip window"></i>Quiz window</span><span><i class="cal-chip announcement"></i>Added from an announcement</span></div></section>
@@ -183,6 +183,15 @@ const CalendarView = (() => {
     const day = event.target.closest('[data-a=cal-day]');
     if (!day || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return false;
     const offsets = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+    if (event.key === 'PageUp' || event.key === 'PageDown') {
+      event.preventDefault();
+      const at = date(day.dataset.k), last = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + (event.key === 'PageUp' ? 0 : 2), 0));
+      selected = new Date(Math.min(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), at.getUTCDate()), last)).toISOString().slice(0, 10);
+      month = monthOf(selected);
+      announce(months.format(date(month)));
+      repaint(() => document.querySelector(`[data-a=cal-day][data-k="${selected}"]`)?.focus());
+      return true;
+    }
     if (!Object.hasOwn(offsets, event.key) && event.key !== 'Home' && event.key !== 'End') return false;
     event.preventDefault();
     const current = day.dataset.k;

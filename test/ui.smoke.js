@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { buildHarness } = require('./harness.js');
 const { sampleAttachments } = require('./fixtures.js');
-const { launch, storedZipEntries } = require('./browser.js');
+const { launch, isFirefox, storedZipEntries } = require('./browser.js');
 
 async function saveColdManualMode(context, harness) {
   const cold = await context.newPage();
@@ -82,19 +82,26 @@ async function run() {
 
   try {
     await route('#/settings'); await heading('Settings');
-    const darkMode = page.getByRole('checkbox', { name: 'Dark mode', exact: true });
+    const theme = (name) => page.getByRole('radio', { name, exact: true });
     const colorScheme = () => page.locator('html').evaluate((root) => getComputedStyle(root).colorScheme);
-    assert.equal(await darkMode.isChecked(), false);
-    await darkMode.check();
+    const savedTheme = (value) => page.waitForFunction(async (want) => (await fixture.stored('pref:darkMode'))?.v === want, value);
+    assert.equal(await theme('Light').isChecked(), true);
+    await theme('Dark').check();
     assert.equal(await colorScheme(), 'dark');
-    await page.waitForFunction(async () => (await fixture.stored('pref:darkMode'))?.v === true);
+    await savedTheme(true);
     await page.reload(); await heading('Settings');
-    assert.equal(await darkMode.isChecked(), true);
+    assert.equal(await theme('Dark').isChecked(), true);
     assert.equal(await colorScheme(), 'dark');
-    await darkMode.uncheck();
-    assert.equal(await darkMode.isChecked(), false);
+    await theme('Match my device').check();
     assert.equal(await colorScheme(), 'normal');
-    await page.waitForFunction(async () => (await fixture.stored('pref:darkMode'))?.v === false);
+    await savedTheme('system');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    assert.equal(await colorScheme(), 'dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+    assert.equal(await colorScheme(), 'normal');
+    await theme('Light').check();
+    assert.equal(await colorScheme(), 'normal');
+    await savedTheme(false);
     await page.getByRole('link', { name: 'Skip to content' }).press('Enter');
     await focused('main h1');
     assert.equal(await nav('#/settings').getAttribute('aria-current'), 'page');
@@ -249,12 +256,14 @@ async function run() {
       fixture.savedFiles = [];
       window.showDirectoryPicker = async () => directory('');
     });
-    await page.locator('#course-download').click();
-    await page.locator('[data-a=c-folder-root]').click();
-    await page.waitForFunction(() => fixture.savedFiles.length > 1);
-    const writtenFiles = await page.evaluate(() => fixture.savedFiles);
-    assert.ok(writtenFiles.every((file) => file.path.startsWith('AB1C55 Data Analysis/') && file.length > 0));
-    await focused('#course-download');
+    if (!isFirefox) { // Firefox has no folder picker, so the button isn’t offered there
+      await page.locator('#course-download').click();
+      await page.locator('[data-a=c-folder-root]').click();
+      await page.waitForFunction(() => fixture.savedFiles.length > 1);
+      const writtenFiles = await page.evaluate(() => fixture.savedFiles);
+      assert.ok(writtenFiles.every((file) => file.path.startsWith('AB1C55 Data Analysis/') && file.length > 0));
+      await focused('#course-download');
+    }
     await moduleRow.press('Enter');
     await page.waitForURL('**/content/m:18');
     await page.locator('#c-preview h2').getByText('Week 8: Scatter Plot & Correlation Analysis').waitFor();
@@ -314,7 +323,7 @@ async function run() {
     assert.deepEqual(fs.readFileSync(await pdfDownload.path()), Buffer.from(sampleAttachments[0].binary, 'base64'));
     await attachmentPanel.getByRole('button', { name: /^Restricted sample/ }).click();
     const errorsInAttachments = attachmentPanel.locator('.attachment-error');
-    await errorsInAttachments.getByText(/Couldn't load this file/).waitFor();
+    await errorsInAttachments.getByText(/Couldn’t load this file/).waitFor();
     assert.ok(await page.evaluate((url) => fixture.revoked.includes(url), imagePreview));
     const zipReady = page.waitForEvent('download');
     await attachmentPanel.getByRole('button', { name: 'Download all (ZIP)' }).click();
@@ -339,7 +348,7 @@ async function run() {
     await page.getByRole('link', { name: 'Grades', exact: true }).click();
     await page.getByRole('heading', { name: 'No grades released yet' }).waitFor();
     await route('#/course/200112/grades');
-    await page.getByRole('heading', { name: 'Grades aren\'t available here' }).waitFor();
+    await page.getByRole('heading', { name: 'Grades aren’t available here' }).waitFor();
     assert.equal(await page.locator('.tabs a[href$="/grades"]').count(), 0);
     await route('#/course/200120/content');
     await page.getByRole('link', { name: 'Grades · 2 new', exact: true }).click();
@@ -383,7 +392,7 @@ async function run() {
     await page.getByRole('button', { name: /1 December.*Practice quiz/ }).click();
     await page.getByRole('region', { name: 'Selected day' }).getByText('Practice quiz').waitFor();
     const calendarSuggestions = page.getByRole('region', { name: 'Found in announcements' });
-    await calendarSuggestions.getByText('Matched "this Friday, 2pm"', { exact: true }).waitFor();
+    await calendarSuggestions.getByText('Matched “this Friday, 2pm”', { exact: true }).waitFor();
     await calendarSuggestions.getByText(/Week of Mon 7 Dec/).waitFor();
     const rangeSuggestion = calendarSuggestions.locator('.cal-suggestion').filter({ hasText: 'Sample Assessment' });
     await rangeSuggestion.getByRole('button', { name: /^Add / }).click();

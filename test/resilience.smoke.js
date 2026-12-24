@@ -47,21 +47,21 @@ async function run() {
       const before = await due.allTextContents();
       await fault(page, 'calendar/events|dropbox', 500);
       await refresh(page);
-      await page.getByText(/didn't return every date/).waitFor();
+      await page.getByText(/didn’t return every date/).waitFor();
       assert.deepEqual(await due.allTextContents(), before);
       await page.evaluate(() => { location.hash = '#/calendar'; });
-      await page.getByText(/didn't return every date/).waitFor();
+      await page.getByText(/didn’t return every date/).waitFor();
       await page.evaluate(() => { location.hash = '#/'; });
       await due.first().waitFor();
       // Losing only the submission status must not turn "Not submitted" into "unknown".
       await fault(page, 'mysubmissions', 503);
       await refresh(page);
-      await page.getByText(/didn't return every date/).waitFor();
+      await page.getByText(/didn’t return every date/).waitFor();
       assert.deepEqual(await due.allTextContents(), before);
       assert.ok(before.some((row) => row.includes('Not submitted')));
       await fault(page, '.', 'offline');
       await refresh(page);
-      await page.locator('.banner').getByText(/Couldn't refresh/).waitFor();
+      await page.locator('.banner').getByText(/Couldn’t refresh/).waitFor();
       assert.deepEqual(await due.allTextContents(), before);
 
       // Grades survive an outage too.
@@ -89,11 +89,64 @@ async function run() {
     { // A warning about missing dates survives a reload, because the gap does.
       const { context, page } = await open(`fixture.fault = (url) => url.includes('calendar/events') && 500;`);
       await page.goto(URL_HOME + '#/');
-      const warning = page.getByText(/didn't return every date/);
+      const warning = page.getByText(/didn’t return every date/);
       await warning.waitFor();
       await page.reload();
       await page.locator('section[aria-labelledby=due] .due').first().waitFor();
       await warning.waitFor();
+      await context.close();
+    }
+    { // Data that lands while the app is still starting must not stop the background sync. (It once left feedback badges and quizzes missing.)
+      const { context, page } = await open(`fixture.release = fixture.holdNext('/d2l/api/lp/1.64/enrollments/myenrollments/?orgUnitTypeId=3');
+        setTimeout(() => window.dispatchEvent(new CustomEvent('lightspace:update', { detail: { key: 'early' } })), 100);
+        setTimeout(() => fixture.release(), 500);`);
+      await page.goto(URL_HOME + '#/');
+      await page.locator('.side .badge[title="3 new: 1 announcement, 2 feedback"], .side a[href="#/course/200120"] .badge[title*="2 feedback"]').first().waitFor();
+      await context.close();
+    }
+    { // One bad record from Brightspace costs that record, not the page.
+      const { context, page } = await open(`R['/d2l/api/le/1.100/200111/news/'].push({ Id: 901, Title: null, StartDate: 'not a date', Body: null }, { Id: 902 });
+        R['/d2l/api/le/1.100/200111/content/toc'].Modules.push({ ModuleId: 77, Title: null, Modules: null, Topics: null });
+        R['/d2l/api/le/1.100/200111/dropbox/folders/'].push({ Id: 950, Name: null, DueDate: 'soon' });
+        R.calendar.Objects.push({ OrgUnitId: 200111, Title: null, EventType: 6, StartDateTime: 'x', EndDateTime: null, AssociatedEntity: null });`);
+      for (const hash of ['#/', '#/course/200111', '#/course/200111/news', '#/course/200111/due', '#/calendar', '#/courses']) {
+        await page.goto(URL_HOME + hash);
+        await page.locator('main h1').waitFor();
+        await page.waitForFunction(() => !document.querySelector('main .skel'));
+        assert.doesNotMatch(await page.locator('main').innerText(), /null|undefined|NaN|Invalid|1970|didn’t load/);
+      }
+      await context.close();
+    }
+    { // Coming back to a tab: it moves to the new day, and notices that you have signed in again without needing Refresh.
+      const { context, page } = await open();
+      await page.goto(URL_HOME + '#/');
+      await page.getByText('Monday 30 November').waitFor();
+      const comeBack = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await page.waitForFunction(() => document.querySelector('.side [data-a=refresh]')?.getAttribute('aria-disabled') === 'false');
+      await page.evaluate(() => fixture.advance(24 * 36e5));
+      await comeBack();
+      await page.getByText('Tuesday 1 December').waitFor();
+      await fault(page, '.', 401);
+      await refresh(page);
+      await page.getByText('Signed out of Brightspace').first().waitFor();
+      await fault(page, '', null);
+      await comeBack();
+      await page.getByText('Signed out of Brightspace').first().waitFor({ state: 'detached' });
+      await context.close();
+    }
+    { // Dark mode is there from the first paint.
+      const { context, page } = await open();
+      await page.goto(URL_HOME + '#/settings');
+      await page.getByRole('radio', { name: 'Dark', exact: true }).check();
+      await page.waitForFunction(async () => (await fixture.stored('pref:darkMode'))?.v === true);
+      await context.addInitScript(() => {
+        window.themes = [];
+        const watch = () => { if (document.querySelector('.app')) window.themes.push(getComputedStyle(document.body).backgroundColor); if (window.themes.length < 20) requestAnimationFrame(watch); };
+        watch();
+      });
+      await page.reload();
+      await page.waitForFunction(() => window.themes.length >= 20);
+      assert.deepEqual(await page.evaluate(() => [...new Set(window.themes)]), ['rgb(17, 20, 24)']);
       await context.close();
     }
     { // One source that never answers is given up on, and the others still show.
@@ -101,7 +154,7 @@ async function run() {
         fixture.fault = (url) => url.includes('calendar/events') && 'hang';`);
       await page.goto(URL_HOME + '#/');
       await page.locator('section[aria-labelledby=due] .due').filter({ hasText: 'Assignment 1' }).waitFor();
-      await page.getByText(/didn't return every date/).waitFor();
+      await page.getByText(/didn’t return every date/).waitFor();
       await context.close();
     }
     { // A link straight to a course: old announcements count as read, and a replaced attachment shows after Refresh.
@@ -120,17 +173,17 @@ async function run() {
     { // Offline with nothing saved: say what is wrong, and recover.
       const { context, page } = await open(`fixture.fault = () => 'offline';`);
       await page.goto(URL_HOME + '#/');
-      await page.getByRole('heading', { name: "Couldn't reach Brightspace" }).waitFor();
+      await page.getByRole('heading', { name: "Couldn’t reach Brightspace" }).waitFor();
       await page.evaluate(() => { location.hash = '#/course/200120'; });
-      await page.getByRole('heading', { name: "Couldn't load this course" }).waitFor();
+      await page.getByRole('heading', { name: "Couldn’t load this course" }).waitFor();
       await page.evaluate(() => { location.hash = '#/'; });
-      await page.getByRole('heading', { name: "Couldn't reach Brightspace" }).waitFor();
+      await page.getByRole('heading', { name: "Couldn’t reach Brightspace" }).waitFor();
       await fault(page, '', null);
       await page.locator('main').getByRole('button', { name: 'Refresh' }).click();
       await page.locator('a.card[href^="#/course/200120"]').waitFor();
       await context.close();
     }
-    { // Two tabs don't undo each other's read marks.
+    { // Two tabs don’t undo each other’s read marks.
       const { context, page } = await open();
       await page.goto(URL_HOME + '#/');
       await page.locator('[data-a=news][data-id="12"]').waitFor();
@@ -165,7 +218,7 @@ async function run() {
       await context.close();
     }
     assert.deepEqual(errors, []);
-    console.log('Resilience passed: progressive first load, outages, hanging requests, sign-out and recovery, offline start, two tabs, duplicate file names, list position.');
+    console.log('Resilience passed: progressive first load, outages, hanging requests, sign-out and recovery, offline start, two tabs, duplicate file names, list position, early updates, malformed records.');
   } finally { await browser.close(); }
 }
 

@@ -26,6 +26,8 @@ const Core = (() => {
   // ---------- dates (always shown in Singapore time) ----------
   // Singapore has been UTC+8 with no daylight saving since 1982, so a fixed offset is exact (and ~100x faster than Intl).
   const isoSGT = (d) => new Date(new Date(d).getTime() + 8 * 36e5).toISOString();
+  /** The date string if it is a real date, otherwise null. Everything from the API goes through this: one bad record must not break a page. */
+  const validDate = (d) => (typeof d === 'string' && Number.isFinite(Date.parse(d)) ? d : null);
   /** 'YYYY-MM-DD' of an instant, in SGT */
   const dayKey = (d) => isoSGT(d).slice(0, 10);
   const timeSGT = (d) => isoSGT(d).slice(11, 16);
@@ -66,6 +68,12 @@ const Core = (() => {
       final: final ? (final.DisplayedGrade ?? null) : null };
   }
   const fmtDay = (k) => { const d = new Date(k + 'T00:00:00Z'); return `${DOW[d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
+  /** "Mon 30 Nov", with the year when it's far enough away to be ambiguous. '' when there is no date. */
+  const fmtDate = (at, today) => {
+    if (!validDate(at)) return '';
+    const k = dayKey(at);
+    return fmtDay(k) + (Math.abs(daysBetween(today, k)) > 300 ? ' ' + k.slice(0, 4) : '');
+  };
   const relDays = (today, k) => {
     const n = daysBetween(today, k);
     if (n === 0) return 'today'; if (n === 1) return 'tomorrow'; if (n === -1) return 'yesterday';
@@ -119,8 +127,8 @@ const Core = (() => {
       const ou = it.OrgUnit || {};
       const sem = parseSemester(ou.Code, ou.Name);
       const nm = parseCourseName(ou.Name, ou.Code);
-      return { id: ou.Id, name: nm.title, code: nm.code, rawName: ou.Name, semester: sem,
-        start: it.Access && it.Access.StartDate ? it.Access.StartDate : null, active: !it.Access || it.Access.IsActive !== false,
+      return { id: ou.Id, name: nm.title || nm.code || `Course ${ou.Id}`, code: nm.code, rawName: ou.Name, semester: sem,
+        start: validDate(it.Access?.StartDate), active: !it.Access || it.Access.IsActive !== false,
         homeUrl: ou.HomeUrl || `/d2l/home/${ou.Id}`, pinned: !!it.PinDate };
     });
     const grouped = new Map(groupBySemester(courses).flatMap((sem) => sem.courses.map((c) => [c.id, c])));
@@ -180,26 +188,27 @@ const Core = (() => {
   /** D2L table of contents -> tree of {kind:'module'|'file'|'link', ...} */
   const normalizeToc = (toc, ou) => {
     const walk = (mods, path) => (mods || []).map((m) => {
-      const wk = parseWeek(m.Title);
-      const p = [...path, m.Title];
+      const title = (m.Title || '').trim() || 'Untitled module';
+      const wk = parseWeek(title);
+      const p = [...path, title];
       const children = [
         ...walk(m.Modules, p),
         ...(m.Topics || []).map((t) => {
           const url = t.Url || '';
           const isFile = t.TypeIdentifier === 'File' && url.startsWith('/content/');
-          return { kind: isFile ? 'file' : 'link', id: t.Identifier, title: t.Title, url, ext: isFile ? extOf(url) : '',
-            modified: t.LastModifiedDate || null, path: p, ou,
+          return { kind: isFile ? 'file' : 'link', id: t.Identifier, title: (t.Title || '').trim() || 'Untitled', url, ext: isFile ? extOf(url) : '',
+            modified: validDate(t.LastModifiedDate), path: p, ou,
             href: isFile ? url : `/d2l/le/content/${ou}/viewContent/${t.Identifier}/View` };
         }),
       ];
       const ms = dateOnly(m.StartDateTime), me = dateOnly(m.EndDateTime);
       const shortWindow = ms && me && daysBetween(ms, me) <= 14;
-      return { kind: 'module', id: m.ModuleId, title: m.Title, path, start: wk.start || (shortWindow ? ms : undefined), end: wk.end || (shortWindow ? me : undefined),
-        dated: !!wk.start, week: wk.week, modified: m.LastModifiedDate || null, children };
+      return { kind: 'module', id: m.ModuleId, title, path, start: wk.start || (shortWindow ? ms : undefined), end: wk.end || (shortWindow ? me : undefined),
+        dated: !!wk.start, week: wk.week, modified: validDate(m.LastModifiedDate), children };
     });
     return walk(toc && toc.Modules, []);
   };
-  function dateOnly(iso) { return iso ? dayKey(iso) : undefined; }
+  function dateOnly(iso) { return validDate(iso) ? dayKey(iso) : undefined; }
 
   const flatten = (tree, kind) => {
     const out = [];
@@ -517,20 +526,20 @@ const Core = (() => {
     const kind = entityKind(ent.AssociatedEntityType);
     const role = EVENT_ROLE[e.EventType] || 'event';
     if (kind === 'content' && role !== 'due') return null; // "Tut 2 Solutions" released, module start/end: not deadlines
-    const at = role === 'opens' ? e.StartDateTime : (e.EndDateTime || e.StartDateTime);
-    return { source: 'calendar', ou: e.OrgUnitId, title: e.Title, kind, role, at, allDay: !!e.IsAllDayEvent,
+    const at = role === 'opens' ? validDate(e.StartDateTime) : validDate(e.EndDateTime) || validDate(e.StartDateTime);
+    return { source: 'calendar', ou: e.OrgUnitId, title: e.Title || 'Untitled event', kind, role, at, allDay: !!e.IsAllDayEvent,
       entityId: ent.AssociatedEntityId || null, href: deepLink(kind, e.OrgUnitId, ent.AssociatedEntityId, e.CalendarEventViewUrl) };
   };
 
-  const normalizeMyItem = (it) => ({ source: 'myItems', ou: Number(it.OrgUnitId), title: it.ItemName, kind: 'item', role: 'due',
-    at: it.DueDate || it.EndDate, done: !!it.DateCompleted, entityId: it.ItemId, href: it.ItemUrl });
+  const normalizeMyItem = (it) => ({ source: 'myItems', ou: Number(it.OrgUnitId), title: it.ItemName || 'Untitled item', kind: 'item', role: 'due',
+    at: validDate(it.DueDate) || validDate(it.EndDate), done: !!it.DateCompleted, entityId: it.ItemId, href: it.ItemUrl });
 
   /** Assignment folder + my submissions -> item. mySubs: array (200), null (not allowed / unknown) */
   const normalizeFolder = (f, ou, mySubs) => {
     const sub = Array.isArray(mySubs) ? mySubs[0] : null;
     const submitted = !!(sub && ((sub.Submissions && sub.Submissions.length) || sub.CompletionDate));
     const fb = sub && sub.Feedback ? sub.Feedback : null;
-    return { source: 'dropbox', ou, title: f.Name, kind: 'assignment', role: 'due', at: f.DueDate || null, entityId: f.Id,
+    return { source: 'dropbox', ou, title: f.Name || 'Untitled assignment', kind: 'assignment', role: 'due', at: validDate(f.DueDate), entityId: f.Id,
       submitted, statusKnown: Array.isArray(mySubs), hasFeedback: !!(fb && (fb.Score != null || (fb.Feedback && (fb.Feedback.Text || fb.Feedback.Html)))),
       score: fb?.Score ?? null, feedbackHtml: fb?.Feedback?.Html || '', feedbackText: fb?.Feedback?.Text || '',
       href: deepLink('assignment', ou, f.Id) };
@@ -669,7 +678,7 @@ const Core = (() => {
   /** A course is week-based if at least 3 of its modules are numbered "Week N". */
   const isWeekBased = (tree) => new Set(flatten(tree, 'module').filter((m) => m.week).map((m) => m.week)).size >= 3;
 
-  return { TZ, dayKey, timeSGT, dueTime, seedSeenNews, parseCSV, daysBetween, addDays, weekStart, intersectsDays, releasedGrades, fmtDay, relDays, titleCase, parseSemester, parseCourseName, courseColor,
+  return { TZ, validDate, fmtDate, dayKey, timeSGT, dueTime, seedSeenNews, parseCSV, daysBetween, addDays, weekStart, intersectsDays, releasedGrades, fmtDay, relDays, titleCase, parseSemester, parseCourseName, courseColor,
     normalizeCourses, groupBySemester, currentSemester, parseWeek, extOf, normalizeToc, flatten, diffFiles, fileIndex, thisWeek,
     semesterWeek1, weekNumber, weekRange, recentFiles, pairWindows, findDatesInAnnouncements, calendarId, calendarICS, doneKey, feedbackCounts, nextAssessments, sinceLastVisit,
     entityKind, deepLink, normalizeEvent, normalizeMyItem, normalizeFolder, mergeDeadlines, groupDeadlines, esc, stripHtml, decodeEntities, dropLeadingTitle, isWeekBased,
@@ -952,10 +961,10 @@ const Data = (() => {
 
   const toc = (ou, o) => swr(`toc:${ou}`, 15 * MIN, async () => Core.normalizeToc(await get(le(`/${ou}/content/toc`)), ou), o);
 
-  const news = (ou, o) => swr(`news:${ou}`, 15 * MIN, async () => (await get(le(`/${ou}/news/`)))
+  const news = (ou, o) => swr(`news:${ou}`, 15 * MIN, async () => (await get(le(`/${ou}/news/`)) || [])
     .filter((n) => !n.IsHidden && n.IsPublished !== false)
-    .map((n) => ({ id: n.Id, ou, title: n.Title, at: n.StartDate || n.CreatedDate, pinned: !!n.IsPinned,
-      text: Core.dropLeadingTitle(Core.stripHtml(n.Body && (n.Body.Html || n.Body.Text)), n.Title), html: (n.Body && n.Body.Html) || '',
+    .map((n) => ({ id: n.Id, ou, title: (n.Title || '').trim() || 'Untitled announcement', at: Core.validDate(n.StartDate) || Core.validDate(n.CreatedDate) || '', pinned: !!n.IsPinned,
+      text: Core.dropLeadingTitle(Core.stripHtml(n.Body && (n.Body.Html || n.Body.Text)), n.Title || ''), html: (n.Body && n.Body.Html) || '',
       files: (n.Attachments || []).map((x) => ({ id: x.FileId, name: x.FileName, size: x.Size ?? x.FileSize })), attachments: (n.Attachments || []).length,
       href: `/d2l/le/news/${ou}/${n.Id}/view` })), o);
 
@@ -988,7 +997,7 @@ const Data = (() => {
     (await paged(le(`/${ou}/quizzes/`))).filter((quiz) => !quiz.IsHidden && (quiz.QuizId ?? quiz.Id) != null)
       .map((quiz) => {
         const id = quiz.QuizId ?? quiz.Id;
-        return { id, title: quiz.Name || quiz.Title || '', text: Core.stripHtml(quiz.Description?.Text || quiz.Description?.Html || ''),
+        return { id, title: quiz.Name || quiz.Title || 'Untitled quiz', text: Core.stripHtml(quiz.Description?.Text || quiz.Description?.Html || ''),
           href: Core.deepLink('quiz', ou, id) };
       }), o);
 
@@ -1002,9 +1011,9 @@ const Data = (() => {
 
   async function folderItems(ou, fromKey, savedItem, notes) {
     const folders = await get(le(`/${ou}/dropbox/folders/`));
-    return Promise.all(folders.filter((f) => !f.IsHidden).map(async (f) => {
+    return Promise.all((folders || []).filter((f) => !f.IsHidden).map(async (f) => {
       let subs = null;
-      if (f.DueDate && Core.dayKey(f.DueDate) >= fromKey) {
+      if (Core.validDate(f.DueDate) && Core.dayKey(f.DueDate) >= fromKey) {
         try { subs = await get(le(`/${ou}/dropbox/folders/${f.Id}/submissions/mysubmissions/`)); }
         catch (e) {
           if (e.status === 401 || e.status === 0) throw e;
@@ -1058,9 +1067,9 @@ const Data = (() => {
     await Promise.all([dates, ...sem.courses.map(async (c, i) => {
       try {
         await main[i];
+        tick(c.id);
         await dates;
         await Promise.all([quizzes(c.id, { force }).catch(() => null), updates(c.id, { force }).catch(() => null)]);
-        tick(c.id);
       } catch (e) { tick(c.id, e); }
     })]);
   }
@@ -1100,8 +1109,15 @@ const Kit = (() => {
   const preview = (text, max = 320) => text.length <= max ? text : text.slice(0, max).replace(/\s+\S*$/, '') + '…';
   const pageHead = (eyebrow, title, actions = '', titleActions = '') => `<header class="page-head"><div><div class="sub">${esc(eyebrow)}</div><div class="row-gap"><h1 class="h">${esc(title)}</h1>${titleActions}</div></div>${actions}</header>`;
   const blankNote = '<span class="sr-only"> (opens in Brightspace)</span>';
-  const INCOMPLETE = "Brightspace didn't return every date just now, so some may be missing or out of date. Use Refresh to try again.";
-  const outGlyph = '<span aria-hidden="true">↗</span>';
+  const INCOMPLETE = "Brightspace didn’t return every date just now, so some may be missing or out of date. Use Refresh to try again.";
+  // One icon set, drawn the same on every system. Arrow and tick characters look different in each font, and some turn into emoji.
+  const ICONS = { down: '<path d="m6 9 6 6 6-6"/>', right: '<path d="m9 6 6 6-6 6"/>', left: '<path d="m15 6-6 6 6 6"/>', out: '<path d="M7.5 16.5l9-9M9 7.5h7.5V15"/>',
+    go: '<path d="M5 12h14M13 6l6 6-6 6"/>', check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.5"/>', refresh: '<path d="M20 11.5a8 8 0 1 0-2.4 6.2M20 5.5v6h-6"/>' };
+  const icon = (name, size = 14) => `<svg class="icon icon-${name}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name]}</svg>`;
+  const outGlyph = icon('out');
+  /** Placeholder rows, the height of what replaces them, so the page doesn't jump. */
+  const skelRows = (n, height) => `<div class="skel-row" style="height:${height}px"><div class="skel" style="height:${height - 20}px"></div></div>`.repeat(n);
 
   // Colours live in the .ext--* rules (ui.js), so the badges follow light and dark mode.
   const EXT_COLOR = { pdf: 'red', xlsx: 'green', xlsm: 'green', xls: 'green', csv: 'green', docx: 'blue', doc: 'blue', pptx: 'orange', ppt: 'orange', html: 'indigo', htm: 'indigo', c: 'indigo', py: 'indigo' };
@@ -1208,7 +1224,7 @@ const Kit = (() => {
     bar.firstElementChild.style.width = percentage + '%';
   }
 
-  return { VERSION, INCOMPLETE, esc, safeHref, safeOutHref, encPath, fileUrl, attachmentUrl, moduleHref, ago, range, cleanTitle, preview, pageHead, blankNote, outGlyph, extBadge, linkBadge, previewKind, family, sanitizeInto, textPreviewInto, progressBar, updateProgress,
+  return { VERSION, INCOMPLETE, icon, skelRows, esc, safeHref, safeOutHref, encPath, fileUrl, attachmentUrl, moduleHref, ago, range, cleanTitle, preview, pageHead, blankNote, outGlyph, extBadge, linkBadge, previewKind, family, sanitizeInto, textPreviewInto, progressBar, updateProgress,
     makeZip, crc32, safeName, filePath, uniquePaths, saveBlob, canPickFolder, writeIn, existsIn, fetchFile };
 })();
 
@@ -1267,7 +1283,7 @@ const AnnouncementAttachments = (() => {
           <button class="file hov" type="button" data-a="c-attachment-preview" data-id="${id}" aria-pressed="${preview?.file.id === file.id}">
             <span aria-hidden="true">${Kit.extBadge(extension(file.name))}</span><span><span class="n">${name}</span>${size ? `<small>${esc(size)}</small>` : ''}</span></button>
           <button type="button" class="btn" data-a="c-attachment-download" data-id="${id}" aria-label="Download ${name}" ${view.downloading.has(file.id) ? 'aria-disabled="true"' : ''}>Download</button></div>
-          ${view.errors.has(file.id) ? `<p class="note attachment-error">Couldn't load this file. <a class="link" href="${esc(Kit.safeHref(view.href))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></p>` : ''}
+          ${view.errors.has(file.id) ? `<p class="note attachment-error">Couldn’t load this file. <a class="link" href="${esc(Kit.safeHref(view.href))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></p>` : ''}
         </div>`;
       }).join('')}</div>
       ${preview ? `<div class="attachment-preview" role="region" aria-label="Attachment preview">
@@ -1319,7 +1335,7 @@ const AnnouncementAttachments = (() => {
     }
     if (preview.controller.signal.aborted) return;
     paint(view);
-    view.announce(view.errors.has(file.id) ? `Couldn't load ${file.name}.` : `Preview of ${file.name} ${preview.kind === 'none' ? 'is unavailable' : 'opened'}.`);
+    view.announce(view.errors.has(file.id) ? `Couldn’t load ${file.name}.` : `Preview of ${file.name} ${preview.kind === 'none' ? 'is unavailable' : 'opened'}.`);
   }
 
   async function download(view, file) {
@@ -1328,7 +1344,7 @@ const AnnouncementAttachments = (() => {
     view.errors.delete(file.id);
     paint(view);
     try { Kit.saveBlob(await fetchFile(view, file), Kit.safeName(file.name)); }
-    catch { view.errors.add(file.id); view.announce(`Couldn't load ${file.name}.`); }
+    catch { view.errors.add(file.id); view.announce(`Couldn’t load ${file.name}.`); }
     finally { view.downloading.delete(file.id); paint(view); }
   }
 
@@ -1350,7 +1366,7 @@ const AnnouncementAttachments = (() => {
     try {
       if (entries.length) Kit.saveBlob(Kit.makeZip(entries), Kit.safeName(view.title) + '.zip');
       view.zipStatus = failed ? `${entries.length ? 'ZIP downloaded. ' : ''}${failed} ${failed === 1 ? 'file' : 'files'} could not be loaded.` : 'ZIP downloaded.';
-    } catch { view.zipStatus = "Couldn't create the ZIP. Try downloading the files individually."; }
+    } catch { view.zipStatus = "Couldn’t create the ZIP. Try downloading the files individually."; }
     view.zipping = false;
     paint(view);
     view.announce(view.zipStatus);
@@ -1457,7 +1473,7 @@ const CourseView = (() => {
       <div class="ch-top"><div><nav class="breadcrumb sub" aria-label="Breadcrumb"><ol><li><a class="link" href="#/">Home</a></li>${d.sem ? `<li>${esc(d.sem.label)}</li>` : ''}<li aria-current="page">${esc(c.code)}</li></ol></nav>
         <h1 class="h ch-title"><span class="dot" style="background:${c.color};width:12px;height:12px" aria-hidden="true"></span>${esc(c.name)}</h1></div>
         <div class="row-gap">${d.at && Date.now() - d.at > 15 * 60 * 1000 ? `<span class="sub">Synced ${Kit.ago(d.at)}</span>` : ''}
-          <details class="course-download"><summary class="btn" id="course-download">Download… <span aria-hidden="true">▾</span></summary><div class="menu">
+          <details class="course-download"><summary class="btn" id="course-download">Download ${Kit.icon('down')}</summary><div class="menu">
           <button data-a="c-zip-root">Download as ZIP</button>${Kit.canPickFolder() ? '<button data-a="c-folder-root">Save to folder…</button>' : ''}</div></details>
           <a class="btn ghost" href="${esc(Kit.safeHref(`/d2l/home/${c.id}`))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>
       <nav class="tabs" aria-label="Course sections">${tabs.map(([k, l, n]) => `<a href="#/course/${c.id}/${k}" aria-current="${tab === k ? 'page' : 'false'}" class="${tab === k ? 'on' : ''}"${k === 'grades' && feedback ? ` aria-label="Grades · ${feedback} new"` : ''}>${l}${n ? `<span class="pill ${k === 'due' ? 'warn' : k === 'grades' ? 'ok' : ''}">${n}</span>` : ''}</a>`).join('')}</nav>
@@ -1484,7 +1500,7 @@ const CourseView = (() => {
       if (n.kind === 'module') {
         const pill = r.current ? '<span class="pill warn">This week</span>' : r.next ? '<span class="pill">Next</span>' : '';
         return `<button class="tr${sel ? ' sel' : ''}" role="treeitem" ${positionAttrs} aria-expanded="${r.open}" aria-selected="${sel}" data-a="c-mod" data-id="${esc(n.id)}" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad}px">
-          <span class="chev" aria-hidden="true">${r.open ? '▾' : '▸'}</span><span class="tt"><b>${esc(Kit.cleanTitle(n.title))}</b>${n.start && n.end ? `<small>${esc(Kit.range(n.start, n.end))}</small>` : ''}</span>${pill}</button>`;
+          <span class="chev">${Kit.icon('right')}</span><span class="tt"><b>${esc(Kit.cleanTitle(n.title))}</b>${n.start && n.end ? `<small>${esc(Kit.range(n.start, n.end))}</small>` : ''}</span>${pill}</button>`;
       }
       if (n.kind === 'link') return `<a class="tr" role="treeitem" ${positionAttrs} href="${esc(Kit.safeHref(n.href))}" target="_blank" rel="noopener" data-i="${i}" tabindex="${i === st.focusIdx ? 0 : -1}" style="padding-left:${pad + 18}px">
           ${Kit.linkBadge}<span class="tt"><span>${esc(n.title)}</span></span><span class="pill">Brightspace</span>${Kit.blankNote}</a>`;
@@ -1493,13 +1509,13 @@ const CourseView = (() => {
     }).join('');
   }
 
-  const treeMessage = (d) => !d.tree ? "Couldn't read this course's content." : !d.tree.length ? 'No content in this course yet.' : st.rows.length ? '' : 'Nothing matches.';
+  const treeMessage = (d) => !d.tree ? "Couldn’t read this course’s content." : !d.tree.length ? 'No content in this course yet.' : st.rows.length ? '' : 'Nothing matches.';
 
   function contentShell(d) {
     const chips = [['all', 'All'], ['pdf', 'PDFs'], ['sheet', 'Sheets'], ['slides', 'Slides'], ['new', `New${d.newIds.size ? ` (${d.newIds.size})` : ''}`]];
     return `<div class="cv">
       <section class="tree-pane" aria-label="Course content">
-        <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <label class="search">${Kit.icon('search', 15)}
           <input id="c-filter" type="text" placeholder="Filter this course (/)" aria-label="Filter this course" value="${esc(st.filter)}"></label>
         <div class="chips" role="group" aria-label="Show" ${d.tree?.length ? '' : 'hidden'}>${chips.map(([k, l]) => `<button class="chip-b${st.chip === k ? ' on' : ''}" aria-pressed="${st.chip === k}" data-a="c-chip" data-k="${k}">${esc(l)}</button>`).join('')}</div>
         <div id="c-tree" class="tree" role="tree" aria-label="Modules">${st.treeMarkup = treeHTML(d)}</div>
@@ -1531,7 +1547,7 @@ const CourseView = (() => {
       ? { title: 'All of ' + d.course.name, children: d.tree, path: [], root: true } : selected;
     if (!item) {
       const topicHref = !isModule && /^\d+$/.test(id) ? Kit.safeHref(`/d2l/le/content/${d.course.id}/viewContent/${id}/View`) : '#';
-      const message = !d.tree ? "Brightspace didn't return this course's content." : isModule
+      const message = !d.tree ? "Brightspace didn’t return this course’s content." : isModule
         ? 'This module isn’t in the saved course content.' : 'This file isn’t in the saved course content.';
       return `<div class="empty pv-missing"><h2>Content unavailable</h2><p>${message}</p><p class="sub" role="status" data-content-refresh-status></p>
         <div class="row-gap"><button class="btn" data-a="c-refresh-content">Refresh course content</button>
@@ -1553,7 +1569,7 @@ const CourseView = (() => {
     if (f.kind === 'link') return `<p class="empty"><a class="link" href="${esc(Kit.safeHref(f.href))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></p>`;
     const url = Kit.fileUrl(f), kind = Kit.previewKind(f.ext);
     const head = `<div class="pv-head"><div style="min-width:0"><div class="sub">${esc(f.path.map(Kit.cleanTitle).join(' › '))}</div><h2 class="h pv-title">${esc(f.title)}</h2>
-        <div class="sub">${f.modified ? `Updated ${esc(Core.fmtDay(Core.dayKey(f.modified)))}` : ''}</div></div>
+        <div class="sub">${f.modified ? `Updated ${esc(Core.fmtDate(f.modified, d.today))}` : ''}</div></div>
       <div class="row-gap"><a class="btn pri" href="${esc(url)}" download>Download</a><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open in new tab${Kit.blankNote}</a></div></div>`;
     if (kind === 'pdf' || kind === 'page') return head + `<iframe class="pv-frame" src="${esc(url)}" title="${esc(f.title)}"></iframe>`;
     if (kind === 'image') return head + `<div class="pv-box"><img src="${esc(url)}" alt="${esc(f.title)}" style="max-width:100%;max-height:100%"></div>`;
@@ -1568,7 +1584,7 @@ const CourseView = (() => {
       const blob = await Data.file(Kit.fileUrl(f));
       Kit.textPreviewInto(box, await blob.slice(0, 200000).text(), f.ext);
       if (blob.size > 200000) box.insertAdjacentHTML('beforeend', '<p class="note">Preview stops here. Download the file to see the rest.</p>');
-    } catch (e) { box.textContent = e.status === 401 ? 'Sign in to Brightspace again to see this file.' : "Couldn't load this file. Try Open in new tab."; }
+    } catch (e) { box.textContent = e.status === 401 ? 'Sign in to Brightspace again to see this file.' : "Couldn’t load this file. Try Open in new tab."; }
   }
 
   function paintPreview(d, force) {
@@ -1600,14 +1616,14 @@ const CourseView = (() => {
 
   // ---------- announcements tab ----------
   function newsHTML(d) {
-    if (!d.news.length) return `<p class="empty" style="padding:24px 28px">${d.newsMissing ? "Couldn't load this course's announcements. Use Refresh to try again." : 'No announcements in this course.'}</p>`;
+    if (!d.news.length) return `<p class="empty" style="padding:24px 28px">${d.newsMissing ? "Couldn’t load this course’s announcements. Use Refresh to try again." : 'No announcements in this course.'}</p>`;
     const sel = d.news.find((n) => String(n.id) === String(st.newsSel)) || d.news[0];
     st.newsSel = sel.id;
     return `<div class="cv"><section class="tree-pane" aria-label="Announcement list">${d.news.map((n) => { const unseen = !d.seenNews.has(n.id);
       return `<button class="ann hov${n.id === sel.id ? ' sel' : ''}" data-a="c-news" data-id="${esc(n.id)}" aria-current="${n.id === sel.id}"><span class="u ${unseen ? 'unread' : 'seen'}" role="img" aria-label="${unseen ? 'Unread' : 'Seen'}"></span>
-        <span style="min-width:0;flex:1"><span style="display:flex;justify-content:space-between;gap:8px"><span style="font-weight:${unseen ? 600 : 500}">${esc(n.title)}</span><small class="sub" style="flex:none">${esc(Core.fmtDay(Core.dayKey(n.at)))}</small></span>
+        <span style="min-width:0;flex:1"><span style="display:flex;justify-content:space-between;gap:8px"><span style="font-weight:${unseen ? 600 : 500}">${esc(n.title)}</span><small class="sub" style="flex:none">${esc(Core.fmtDate(n.at, d.today))}</small></span>
         <span class="pv">${esc(Kit.preview(n.text))}</span></span></button>`; }).join('')}</section>
-      <article class="preview-pane reader" aria-label="Announcement"><div class="pv-head"><div><div class="sub">${esc(d.course.name)} · ${esc(Core.fmtDay(Core.dayKey(sel.at)))}</div><h2 class="h pv-title">${esc(sel.title)}</h2></div>
+      <article class="preview-pane reader" aria-label="Announcement"><div class="pv-head"><div><div class="sub">${esc([d.course.name, Core.fmtDate(sel.at, d.today)].filter(Boolean).join(' · '))}</div><h2 class="h pv-title">${esc(sel.title)}</h2></div>
         <div class="row-gap"><a class="btn ghost" href="${esc(Kit.safeHref(sel.href))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></div></div>
         <div class="ann-html" id="c-ann"></div>
         ${sel.files?.length ? '<section class="panel attachment-panel" aria-labelledby="attachment-heading" id="c-attachments"></section>' : ''}</article></div>`;
@@ -1623,8 +1639,8 @@ const CourseView = (() => {
       const when = Core.dueTime(x);
       const what = x.role === 'window' ? 'Quiz window' : x.role === 'opens' ? 'Opens' : x.role === 'closes' ? 'Closes' : x.kind === 'quiz' ? 'Quiz due' : 'Due';
       const key = doneKey(x), done = d.done.has(key);
-      const status = x.kind === 'assignment' && x.statusKnown ? (x.submitted ? '<span class="chip ok">Submitted ✓</span>' : '<span class="chip warn">Not submitted</span>')
-        : `<button class="btn sm${done ? ' done' : ''}" data-a="c-done" data-k="${esc(doneKey(x))}" aria-pressed="${done}" aria-label="${done ? 'Done' : 'Mark done'}: ${esc(x.title)}">${done ? 'Done ✓' : 'Mark done'}</button>`;
+      const status = x.kind === 'assignment' && x.statusKnown ? (x.submitted ? `<span class="chip ok">Submitted ${Kit.icon('check', 12)}</span>` : '<span class="chip warn">Not submitted</span>')
+        : `<button class="btn sm${done ? ' done' : ''}" data-a="c-done" data-k="${esc(doneKey(x))}" aria-pressed="${done}" aria-label="${done ? 'Done' : 'Mark done'}: ${esc(x.title)}">${done ? 'Done ' + Kit.icon('check') : 'Mark done'}</button>`;
       const hasFeedback = x.kind === 'assignment' && x.hasFeedback;
       const open = hasFeedback && assignmentFeedbackOpen.has(key);
       const id = hasFeedback ? `due-feedback-${++nextFeedbackId}` : '';
@@ -1633,17 +1649,17 @@ const CourseView = (() => {
       const detail = hasFeedback ? `<div class="feedback-detail" id="${id}"${open ? '' : ' hidden'}>
         ${open && (x.feedbackHtml || x.feedbackText) ? `<div data-due-feedback="${esc(key)}"></div>` : '<p class="sub">No written feedback is available here.</p>'}</div>` : '';
       return `<div class="due-row"><div class="date"><span>${esc(Core.fmtDay(x.day).split(' ')[2])}</span><b class="h">${esc(Core.fmtDay(x.day).split(' ')[1])}</b></div>
-        <div style="min-width:0"><div class="tt">${esc(x.title)}${hasFeedback && !d.seenFeedback.has(key) ? ' <span class="pill ok">New</span>' : ''}</div><div class="sub">${esc(what)} · ${esc(when)} · ${esc(Core.relDays(d.today, x.day))}</div>${feedback}</div>
+        <div style="min-width:0"><div class="tt" title="${esc(x.title)}">${esc(x.title)}${hasFeedback && !d.seenFeedback.has(key) ? ' <span class="pill ok">New</span>' : ''}</div><div class="sub">${esc(what)} · ${esc(when)} · ${esc(Core.relDays(d.today, x.day))}</div>${feedback}</div>
         <div class="due-actions">${status}<a class="link" href="${esc(Kit.safeHref(x.href))}" target="_blank" rel="noopener" aria-label="Open ${esc(x.title)} in Brightspace">Open ${Kit.outGlyph}${Kit.blankNote}</a></div>
         ${detail}</div>`;
     };
     const block = (label, items, cls) => !items.length ? '' : `<section class="due-group"><h2 class="lbl ${cls || ''}">${label} <span class="sub">· ${items.length}</span></h2>${items.map(row).join('')}</section>`;
-    if (d.dueMissing) return `<div class="course-inner due-wrap"><div class="panel"><p class="empty">Couldn't load this course's dates. Use Refresh to try again.</p></div></div>`;
+    if (d.dueMissing) return `<div class="course-inner due-wrap"><div class="panel"><p class="empty">Couldn’t load this course’s dates. Use Refresh to try again.</p></div></div>`;
     return `<div class="course-inner due-wrap">${d.datesIncomplete ? `<p class="banner" role="status">${Kit.INCOMPLETE}</p>` : ''}<div class="panel">${block('Past due date · not submitted', g.past, 'bad')}${block('This week', g.week, 'warn')}${block('Next 14 days', g.soon)}${block('Later', g.later)}${g.past.length + g.week.length + g.soon.length + g.later.length ? '' : '<p class="empty">Nothing due. Dates your lecturer adds in Brightspace show up here.</p>'}</div>
       ${pastAll.length ? `<details class="panel" data-earlier${earlierOpen ? ' open' : ''}><summary class="lbl">Earlier this semester · ${pastAll.length}</summary>${pastAll.map(row).join('')}</details>` : ''}
       ${d.feedbackCounts.more ? `<div class="panel"><a class="link" href="${esc(Kit.safeHref(d.course.homeUrl))}" target="_blank" rel="noopener">${d.feedbackCounts.more} more in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a>
         <p class="note">Brightspace still counts feedback as unread until you open it there.</p></div>` : ''}
-      <p class="note">Dates come from this course's assignment folders, quiz windows and calendar events. "Submitted" shows when Brightspace reports it; "Mark done" is a note for yourself, saved on this device.</p></div>`;
+      <p class="note">Dates come from this course’s assignment folders, quiz windows and calendar events. “Submitted” shows when Brightspace reports it; “Mark done” is a note for yourself, saved on this device.</p></div>`;
   }
 
   // ---------- render ----------
@@ -1654,13 +1670,13 @@ const CourseView = (() => {
 
   function gradesHTML(d) {
     const g = d.grades;
-    if (!g?.available) return `<div class="course-inner grades-wrap"><section class="panel"><h2>${d.gradesMissing ? "Couldn't load grades" : "Grades aren't available here"}</h2><p class="sub">${d.gradesMissing ? 'Use Refresh to try again, or open' : 'Open'} the course in Brightspace to check its gradebook.</p></section></div>`;
+    if (!g?.available) return `<div class="course-inner grades-wrap"><section class="panel"><h2>${d.gradesMissing ? "Couldn’t load grades" : "Grades aren’t available here"}</h2><p class="sub">${d.gradesMissing ? 'Use Refresh to try again, or open' : 'Open'} the course in Brightspace to check its gradebook.</p></section></div>`;
     const newIds = newGradeIds(d);
     const visible = [['points', 'Points'], ['weight', 'Weights']].filter(([key]) => g.rows.some((row) => row[key]));
     const rows = g.rows.map((row) => {
       const key = `${d.course.id}:${row.id}`;
       const open = feedbackOpen.has(key), hasFeedback = row.feedback.html || row.feedback.text;
-      const date = Number.isFinite(Date.parse(row.released)) ? Core.fmtDay(Core.dayKey(row.released)) : '—';
+      const date = Core.fmtDate(row.released, d.today) || '—';
       return `<tr><td><strong>${esc(row.title)}</strong>${newIds.has(row.id) ? ' <span class="pill ok">New</span>' : ''}
         ${row.category ? `<small>${esc(row.category)}</small>` : ''}</td><td class="sub">${esc(date)}</td>
         <td><strong>${esc(row.displayed ?? '—')}</strong>${row.points && String(row.displayed).replace(/\s/g, '') !== row.points.join('/') ? `<small>Points ${esc(row.points.join(' / '))}</small>` : ''}
@@ -1712,7 +1728,7 @@ const CourseView = (() => {
     const route = c.route, ticket = ++rendering;
     const course = vm.allById[route.ou];
     if (!course) {
-      const [title, text] = vm.noCoursesSaved ? ["Couldn't load this course", "Your courses aren't saved yet, and Brightspace didn't answer."] : ['Course unavailable', "That course isn't in your enrolments."];
+      const [title, text] = vm.noCoursesSaved ? ["Couldn’t load this course", "Your courses aren’t saved yet, and Brightspace didn’t answer."] : ['Course unavailable', "That course isn’t in your enrolments."];
       ctx.preserveFocus(el, () => { el.innerHTML = `<div class="page"><h1 class="h">${title}</h1><section class="panel start"><p class="sub">${text}</p><div class="row-gap">
         <button class="btn pri" data-a="refresh">Refresh</button><a class="btn" href="#/">Back to Home</a></div></section></div>`; });
       st.key = null;
@@ -2102,7 +2118,7 @@ const CalendarView = (() => {
     const visible = items.filter((item) => !filters.has(item.ou) && intersectsDays(item, from, until));
     model = { suggestions, visible, first: from, last: until };
     const selectedItems = byDay(items.filter((item) => !filters.has(item.ou)), selected);
-    const paging = control('month', '-1', '‹', 'aria-label="Previous month"') + control('today', '', 'Today') + control('month', '1', '›', 'aria-label="Next month"');
+    const paging = control('month', '-1', Kit.icon('left', 16), 'aria-label="Previous month"') + control('today', '', 'Today') + control('month', '1', Kit.icon('right', 16), 'aria-label="Next month"');
     const actions = `<div class="row-gap"><div class="cal-switch" role="group" aria-label="View">${['month', 'agenda'].map((m) => control('mode', m, m === 'month' ? 'Month' : 'Agenda', 'aria-pressed="' + (mode === m) + '"')).join('')}</div>
       <button class="btn" data-a="cal-export" title="${visible.length ? 'One-time export of the visible calendar' : 'Nothing to export in this view'}" ${visible.length ? '' : 'disabled'}>Download .ics</button></div>`;
     return `<div class="page calendar-wrap">
@@ -2116,7 +2132,7 @@ const CalendarView = (() => {
         const added = additions.has(Core.calendarId(item)), info = decorate(item);
         const timing = item.approx ? 'Week of ' + fmtDay(item.start) : itemTime(item);
         return `<div class="cal-suggestion">${dot(info)}<div><a href="#/course/${item.ou}/news/${esc(item.sourceNewsId)}"><strong>${esc(item.title)}</strong></a><small><b>${esc(timing)}</b> · ${esc(info.course)}</small>
-        <small>Matched "${esc(item.phrase)}"</small></div><button class="btn${added ? ' done' : ''}" data-a="cal-add" data-k="${i}" aria-pressed="${added}" aria-label="${added ? 'Added' : 'Add'} ${esc(item.title)}, ${esc(timing)}"${added ? ' title="Select to remove from Calendar"' : ''}>${added ? 'Added ✓' : 'Add'}</button></div>`;
+        <small>Matched “${esc(item.phrase)}”</small></div><button class="btn${added ? ' done' : ''}" data-a="cal-add" data-k="${i}" aria-pressed="${added}" aria-label="${added ? 'Added' : 'Add'} ${esc(item.title)}, ${esc(timing)}"${added ? ' title="Select to remove from Calendar"' : ''}>${added ? 'Added ' + Kit.icon('check') : 'Add'}</button></div>`;
       }).join('')}</section>` : ''}
       <section class="panel" aria-label="Calendar courses"><h2 class="lbl">Courses · ${ahead ? 'next 30 days' : esc(months.format(d))}</h2>${vm.visible.map((c) => `<label class="cal-filter"><input type="checkbox" data-a="cal-filter" data-k="${c.id}" aria-label="${esc(c.name)}" style="accent-color:${c.color}" ${filters.has(c.id) ? '' : 'checked'}><span>${esc(c.name)}</span><small>${((n) => n ? n + (n === 1 ? ' item' : ' items') : 'None')(items.filter((item) => item.ou === c.id && intersectsDays(item, ...counted)).length)}</small></label>`).join('')}
       <div class="cal-key"><span><i class="cal-chip deadline"></i>Deadline from Brightspace</span><span><i class="cal-chip window"></i>Quiz window</span><span><i class="cal-chip announcement"></i>Added from an announcement</span></div></section>
@@ -2163,6 +2179,15 @@ const CalendarView = (() => {
     const day = event.target.closest('[data-a=cal-day]');
     if (!day || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return false;
     const offsets = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+    if (event.key === 'PageUp' || event.key === 'PageDown') {
+      event.preventDefault();
+      const at = date(day.dataset.k), last = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + (event.key === 'PageUp' ? 0 : 2), 0));
+      selected = new Date(Math.min(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), at.getUTCDate()), last)).toISOString().slice(0, 10);
+      month = monthOf(selected);
+      announce(months.format(date(month)));
+      repaint(() => document.querySelector(`[data-a=cal-day][data-k="${selected}"]`)?.focus());
+      return true;
+    }
     if (!Object.hasOwn(offsets, event.key) && event.key !== 'Home' && event.key !== 'End') return false;
     event.preventDefault();
     const current = day.dataset.k;
@@ -2183,7 +2208,7 @@ const Search = (() => {
   const scopeLabels = [['course', 'This course'], ['semester', 'This semester'], ['all', 'All semesters']];
   const groupLabels = { deadline: 'Deadlines', news: 'Announcements', quiz: 'Quizzes & links', link: 'Quizzes & links', module: 'Modules', file: 'Files' };
   const typeLabels = { deadline: 'DUE', news: 'NEWS', quiz: 'QUIZ', link: 'LINK', module: 'MOD' };
-  let dialog, input, list, loadBox, scopes, count, invoker, vm, route, navigate;
+  let dialog, input, list, loadBox, hint, scopes, count, invoker, vm, route, navigate;
   let reading = false, scope, index = [], matches = [], missing = [], active = 0, revision = 0;
   const loading = new Set();
   const PER_GROUP = 25;
@@ -2193,17 +2218,18 @@ const Search = (() => {
     dialog.className = 'search-dialog';
     dialog.setAttribute('aria-label', 'Search');
     dialog.innerHTML = `<div class="search-top">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      ${Kit.icon('search', 18)}
       <input type="search" role="combobox" aria-label="Search saved course data" placeholder="Search course data" aria-autocomplete="list" aria-controls="search-results" aria-expanded="false" autocomplete="off" autofocus>
       <button class="btn ghost" type="button" data-search="close" aria-label="Esc, close search"><kbd>Esc</kbd></button></div>
       <div class="search-scopes"><div role="group" aria-label="Search scope"></div><span role="status"></span></div>
-      <div id="search-results" role="listbox" aria-label="Results" tabindex="-1"></div><div class="search-load"></div>
+      <div id="search-results" role="listbox" aria-label="Results" tabindex="-1"></div><p class="search-hint"></p><div class="search-load"></div>
       <footer><span>↑ ↓ move</span><span>Enter open</span><span>Ctrl + Enter open in Brightspace</span><span>Searches saved course data</span></footer>`;
     input = dialog.querySelector('input');
     list = dialog.querySelector('#search-results');
     scopes = dialog.querySelector('[role=group]');
     count = dialog.querySelector('[role=status]');
     loadBox = dialog.querySelector('.search-load');
+    hint = dialog.querySelector('.search-hint');
     input.addEventListener('input', () => repaint());
     dialog.addEventListener('click', onClick);
     dialog.addEventListener('close', () => {
@@ -2303,11 +2329,14 @@ const Search = (() => {
     });
     list.innerHTML = groups.map(({ label, rows }, i) => `<div role="group" aria-labelledby="search-group-${i}"><div class="search-group lbl" id="search-group-${i}">${label}</div>${rows.join('')}${totals.get(label) > PER_GROUP ? `<p class="note search-more">${totals.get(label) - PER_GROUP} more. Add a word to narrow this down.</p>` : ''}</div>`).join('');
     input.setAttribute('aria-expanded', String(matches.length > 0));
-    loadBox.innerHTML = `${query && !matches.length && !reading ? '<p class="empty">No matches in saved data.</p>' : ''}${missing.map((sem) => {
+    loadBox.innerHTML = `${query && !matches.length && !reading ? `<p class="empty">Nothing saved matches “${esc(query)}”. Try fewer words or another scope.</p>` : ''}${missing.map((sem) => {
       const count = sem.courses.length;
       const name = sem.key === 'other' ? sem.label : 'Semester ' + sem.sem;
       return `<button class="btn" data-search="load" data-key="${esc(sem.key)}" ${loading.has(sem.key) ? 'disabled' : ''}>${loading.has(sem.key) ? 'Loading' : 'Load'} ${esc(name)} (${count} ${count === 1 ? 'course' : 'courses'})</button>`;
     }).join('')}`;
+    hint.hidden = !!query;
+    hint.innerHTML = reading || !index.length ? 'Search titles, topics and announcement text.'
+      : `Search <b>${index.length.toLocaleString('en-SG')}</b> saved titles, topics and announcements. Try a week, a topic or part of a file name.`;
     select(active);
   }
 
@@ -2393,12 +2422,12 @@ const CoursesView = (() => {
     const hidden = vm.hidden.has(course.id), pinned = vm.pinned.has(course.id);
     const button = (action, label, attrs = '') =>
       `<button type="button" role="${action === 'move' ? 'menuitemradio' : 'menuitem'}" data-a="manage-${action}" data-id="${course.id}" ${attrs}>${label}</button>`;
-    const choices = vm.semesters.map((s) => button('move', esc(s.label) + (s.key === sem.key ? ' ✓' : ''),
+    const choices = vm.semesters.map((s) => button('move', `<span>${esc(s.label)}</span>${s.key === sem.key ? Kit.icon('check') : ''}`,
       `data-k="${esc(s.key)}" aria-checked="${s.key === sem.key}"`)).join('');
     return `<div class="manage-options">
       ${hidden && !compact ? `<button type="button" class="btn" data-a="manage-hide" data-id="${course.id}" aria-label="Show ${esc(course.name)}">Show</button>` : ''}
       <button type="button" class="btn ghost ellipsis" data-a="manage-menu" data-id="${course.id}" aria-label="Options for ${esc(course.name)}"
-        aria-haspopup="menu" aria-expanded="${open}">⋯</button>
+        aria-haspopup="menu" aria-expanded="${open}">${Kit.icon('more', 18)}</button>
       ${open ? `<div role="menu" aria-label="Options for ${esc(course.name)}" class="menu manage-menu">
         ${button('pin', pinned ? 'Unpin from sidebar' : 'Pin to top of sidebar')}
         <div role="group" aria-labelledby="move-${course.id}"><div class="lbl" id="move-${course.id}">Move to semester</div>${choices}</div>
@@ -2433,7 +2462,7 @@ const CoursesView = (() => {
       if (!courses.length) return [];
       const open = q || (disclosures.get(sem.key) ?? sem.key !== 'other');
       return [`<details class="manage-group" data-sem="${esc(sem.key)}" ${open ? 'open' : ''}>
-        <summary><strong>${esc(sem.label)}</strong>${sem.key === vm.curKey ? '<span class="pill ok">Current</span>' : ''}
+        <summary>${Kit.icon('right')}<strong>${esc(sem.label)}</strong>${sem.key === vm.curKey ? '<span class="pill ok">Current</span>' : ''}
         <span class="sub">${courses.length} ${courses.length === 1 ? 'course' : 'courses'}</span></summary>
         <div class="manage-grid">${courses.map((c) => courseCard(c, sem, vm)).join('')}</div></details>`];
     }).join('');
@@ -2546,18 +2575,37 @@ const SettingsView = (() => {
     ['manual', 'Only on Refresh', 'You decide when to sync'],
   ];
   const keys = [['Ctrl K', 'Open Search'], ['/', 'Filter the content tree or open Search outside a course'],
-    ['G then H', 'Go to Home'], ['G then C', 'Go to Calendar'], ['↑ ↓ ← →', 'Navigate the content tree, calendar or search results'],
+    ['G then H', 'Go to Home'], ['G then C', 'Go to Calendar'], ['↑ ↓ ← →', 'Move around the content tree, calendar or search results'],
+    ['PgUp PgDn', 'Previous or next month, from a day in Calendar'],
     ['Enter', 'Open the selected result in Lightspace'], ['Ctrl + Enter', 'Open the selected result in Brightspace'], ['Esc', 'Close Search or menus']];
   let draft = null, showReset = false, saved = false, notice = '';
-  const setDarkMode = (enabled) => document.documentElement.toggleAttribute('data-lightspace-dark', enabled);
-  const loadAppearance = async () => setDarkMode((await Data.Prefs.get('darkMode', false)) === true);
+  // The setting is stored as false (light), true (dark) or 'system'. Before 1.0 only the first two existed.
+  const themes = [[false, 'Light'], [true, 'Dark'], ['system', 'Match my device']];
+  const deviceDark = matchMedia('(prefers-color-scheme: dark)');
+  const HINT = 'lightspace-theme'; // a copy outside IndexedDB, which can’t be read before the first paint
+  let theme = false;
+  function setTheme(value) {
+    theme = value === 'system' ? value : value === true;
+    // Switch in one step: without this, every hover transition on the page would fade at its own pace.
+    const root = document.documentElement;
+    root.setAttribute('data-lightspace-switching', '');
+    requestAnimationFrame(() => requestAnimationFrame(() => root.removeAttribute('data-lightspace-switching')));
+    document.documentElement.toggleAttribute('data-lightspace-dark', theme === 'system' ? deviceDark.matches : theme);
+    try { if (theme) localStorage.setItem(HINT, theme === 'system' ? theme : 'dark'); else localStorage.removeItem(HINT); } catch { /* storage is blocked: only the hint is lost */ }
+  }
+  function applyHint() {
+    try { const hint = localStorage.getItem(HINT); if (hint) setTheme(hint === 'system' ? hint : true); } catch { /* as above */ }
+  }
+  deviceDark.addEventListener('change', () => { if (theme === 'system') setTheme(theme); });
+  const loadAppearance = async () => setTheme(await Data.Prefs.get('darkMode', false));
 
   function render(vm, { syncing, synced, error, shortcuts }) {
     const rows = Object.keys(vm.allById).length;
     return `<div class="page settings-wrap">
       ${Kit.pageHead('Saved in this browser only', 'Settings')}
       <section class="panel" aria-labelledby="settings-appearance"><h2 id="settings-appearance">Appearance</h2>
-        <label class="sync-option"><input type="checkbox" data-a="settings-dark-mode" ${document.documentElement.hasAttribute('data-lightspace-dark') ? 'checked' : ''}> Dark mode</label></section>
+        <div class="theme-options" role="radiogroup" aria-labelledby="settings-appearance">${themes.map(([value, label]) =>
+          `<label class="sync-option"><input type="radio" name="theme" value="${value}" data-a="settings-theme" ${theme === value ? 'checked' : ''}> ${label}</label>`).join('')}</div></section>
       <section class="panel" aria-labelledby="settings-you"><h2 id="settings-you">You</h2>
       <form class="settings-name" data-a="settings-name">
         <label for="preferred-name">What should Lightspace call you?</label>
@@ -2568,7 +2616,7 @@ const SettingsView = (() => {
       <section class="panel" aria-labelledby="settings-courses"><h2 id="settings-courses">Courses &amp; semesters</h2>
         <p class="sub">Move courses between semesters, hide courses from Lightspace, or pin them to the sidebar.</p>
         ${rows ? CoursesView.renderList(vm) : '<p class="sub">No courses saved. Use Refresh to load your courses.</p>'}
-        <a class="link" href="#/courses">See all ${rows} courses →</a></section>
+        <a class="link" href="#/courses">See all ${rows} courses ${Kit.icon('go')}</a></section>
       <section class="panel" aria-labelledby="settings-sync"><h2 id="settings-sync">Sync</h2>
         <div role="radiogroup" aria-label="Check Brightspace for changes"><div class="settings-shortcut-label">Check Brightspace for changes</div>
         ${frequencies.map(([id, label, description]) => `<label class="sync-option"><input type="radio" name="syncFrequency" value="${id}" data-a="settings-frequency" ${Data.policy === id ? 'checked' : ''}><span>${label}<small class="sub">${description}</small></span></label>`).join('')}</div>
@@ -2585,7 +2633,7 @@ const SettingsView = (() => {
         <dl class="settings-keys">${keys.map(([key, what]) => `<dt><kbd>${esc(key)}</kbd></dt><dd>${esc(what)}</dd>`).join('')}</dl></section>
       <section class="panel" aria-labelledby="settings-about"><h2 id="settings-about">About</h2>
         <p class="sub">Lightspace ${esc(Kit.VERSION)}. Unofficial and read-only: it never submits, posts or changes anything in Brightspace. Not affiliated with Nanyang Polytechnic or D2L.</p>
-        <div class="row-gap"><a class="btn" href="${REPO}/releases" target="_blank" rel="noopener noreferrer">What's new ${Kit.outGlyph}<span class="sr-only"> (opens GitHub)</span></a>
+        <div class="row-gap"><a class="btn" href="${REPO}/releases" target="_blank" rel="noopener noreferrer">What’s new ${Kit.outGlyph}<span class="sr-only"> (opens GitHub)</span></a>
         <a class="btn" href="${REPO}/issues" target="_blank" rel="noopener noreferrer">Report a problem ${Kit.outGlyph}<span class="sr-only"> (opens GitHub)</span></a></div></section>
     </div>`;
   }
@@ -2606,9 +2654,9 @@ const SettingsView = (() => {
   }
 
   async function onChange(el, refresh) {
-    if (el.dataset.a === 'settings-dark-mode') {
-      setDarkMode(el.checked);
-      await Data.Prefs.set('darkMode', el.checked);
+    if (el.dataset.a === 'settings-theme') {
+      setTheme(el.value === 'system' ? el.value : el.value === 'true');
+      await Data.Prefs.set('darkMode', theme);
       return;
     }
     if (el.dataset.a !== 'settings-frequency') return;
@@ -2634,7 +2682,7 @@ const SettingsView = (() => {
       el.disabled = true;
       try {
         await Data.resetPreferences();
-        setDarkMode(false);
+        setTheme(false);
         Data.setPolicy('stale');
         handlers.reset();
         draft = null; saved = false; showReset = false;
@@ -2657,7 +2705,7 @@ const SettingsView = (() => {
     return true;
   }
 
-  return { title: 'Settings', loadAppearance, render, onClick, onChange, onInput, onSubmit, onKey,
+  return { title: 'Settings', REPO, applyHint, loadAppearance, render, onClick, onChange, onInput, onSubmit, onKey,
     leave: () => { showReset = false; saved = false; notice = ''; draft = null; } };
 })();
 
@@ -2671,15 +2719,25 @@ const UI = (() => {
   :root{--bg:#F6F5F1;--side:#FBFAF7;--card:#fff;--line:#E2E0D8;--line2:#EEECE6;--ctl:#8E8A80;--ink:#16181D;--mute:#5B616E;
     --acc:#0F766E;--acc-ink:#0B5F58;--acc-soft:#E7F1EF;--warn:#92400E;--warn-soft:#FDEFD9;--bad:#9F1239;--ok:#166534;--ok-soft:#DDF3E4}
   *{box-sizing:border-box} html,body{margin:0;background:var(--bg);color:var(--ink)}
-  body{font:14px/1.45 Inter,ui-sans-serif,system-ui,"Segoe UI",Roboto,sans-serif}
+  body{font:14px/1.45 Inter,"Segoe UI Variable Text","Segoe UI",ui-sans-serif,system-ui,Roboto,sans-serif}
+  .due .w,.due-row,.badge,.pill,.date,.cal-grid,.grades-table,.meta,.foot,.search-info small{font-variant-numeric:tabular-nums}
+  h1,h2,.card .m{text-wrap:balance} .note,.sub,.empty{text-wrap:pretty}
+  .icon{flex:none;vertical-align:-.16em}
   a{color:inherit;text-decoration:none} a:hover{color:var(--acc-ink)} button{font:inherit;color:inherit}
   :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
   :is(h1,h2)[tabindex="-1"]:focus{outline:none}
   .skip-link{position:fixed;top:8px;left:8px;z-index:20;transform:translateY(-150%)}
   .skip-link:focus{transform:none}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
-  @media(prefers-reduced-motion:reduce){.skel{animation:none!important} *{transition:none!important}}
-  .h{font-family:"Space Grotesk",Inter,ui-sans-serif,system-ui,sans-serif;letter-spacing:-.01em}
+  @media(prefers-reduced-motion:reduce){*,::before,::after,::backdrop{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}}
+  .btn,.hov,.tr,.chip-b,.link,.tabs a,.menu button,.search-result{transition:background-color .12s,border-color .12s,color .12s}
+  :root[data-lightspace-switching] *{transition:none!important}
+  .btn:not([disabled],[aria-disabled=true]):active,.chip-b:active{transform:translateY(1px)}
+  @keyframes appear{from{opacity:0;transform:translateY(-4px)}} @keyframes fade{from{opacity:0}} @keyframes spin{to{transform:rotate(360deg)}}
+  .menu{animation:appear .12s ease-out} .search-dialog[open]{animation:appear .14s ease-out} .search-dialog[open]::backdrop{animation:fade .14s ease-out}
+  [data-a=refresh][aria-disabled=true] .icon{animation:spin 1s linear infinite}
+  .sync-toast{position:fixed;right:24px;bottom:24px;z-index:9;width:min(360px,calc(100vw - 48px));box-shadow:0 10px 30px rgba(22,24,29,.14);animation:fade .2s}
+  .h{font-family:"Space Grotesk",Inter,"Segoe UI Variable Display","Segoe UI",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.01em}
   .app{display:flex;min-height:100vh}
   .side{flex:0 0 272px;background:var(--side);border-right:1px solid var(--line);padding:20px 14px 0;display:flex;flex-direction:column;gap:14px;position:sticky;top:0;height:100vh;overflow:auto;scroll-padding-bottom:130px}
   .side>*{flex:none}
@@ -2692,6 +2750,7 @@ const UI = (() => {
   .menu button{width:100%;min-height:44px;display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border:0;border-radius:8px;background:none;cursor:pointer;text-align:left}
   .sem .menu button{padding:6px 8px;gap:8px;font-size:13px;white-space:nowrap}
   .sem ul{list-style:none;margin:0}
+  .menu .icon-check{color:var(--acc-ink)}
   .menu button[aria-current=true],.menu button[aria-checked=true]{background:var(--acc-soft);font-weight:600}
   .hov:hover,.menu button:hover{background:#ECEBE5}
   .navl{display:flex;flex-direction:column;gap:2px}
@@ -2705,6 +2764,8 @@ const UI = (() => {
   .search-dialog::backdrop{background:rgba(22,24,29,.38)}
   .search-top,.search-scopes,.search-dialog footer{display:flex;align-items:center;gap:12px;padding:8px 18px;border-bottom:1px solid var(--line2)}
   .search-dialog input{flex:1;min-width:0;min-height:44px;font:inherit;font-size:17px;font-weight:500;border:0;border-radius:6px;padding:4px 8px;background:none;color:inherit}
+  .search-dialog input:focus-visible{outline:none} .search-top:focus-within:not(:has(button:focus-visible)){box-shadow:inset 0 -2px 0 var(--acc)}
+  #search-results:empty{display:none} .search-hint{margin:0;padding:22px 24px 24px;color:var(--mute)} .search-hint b{color:var(--ink);font-weight:600}
   ::placeholder{color:var(--mute);opacity:1}
   .search-more{margin:4px 10px 8px}
   .search-dialog input::-webkit-search-cancel-button{display:none}
@@ -2817,8 +2878,7 @@ const UI = (() => {
   .manage-group+.manage-group{margin-top:16px}
   .manage-group summary{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;list-style:none}
   .manage-group summary::-webkit-details-marker{display:none}
-  .manage-group summary::before{content:"›";color:var(--mute);width:14px}
-  .manage-group[open] summary::before{content:"⌄"}
+  .manage-group summary>.icon{color:var(--mute);transition:transform .15s} .manage-group[open]>summary>.icon,.tr[aria-expanded=true] .icon{transform:rotate(90deg)}
   .manage-group summary strong{font-size:18px;font-weight:600}
   .manage-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:10px}
   .manage-card{position:relative;gap:7px;padding:14px 16px}.manage-card:focus-within{border-color:var(--ctl)}
@@ -2832,7 +2892,7 @@ const UI = (() => {
   .manage-bottom>small{font-size:12px;color:var(--mute)}.manage-bottom>small.warn{color:var(--warn)}
   .manage-options{position:relative;z-index:1}
   .manage-options .btn{min-height:40px}
-  .manage-options .btn.ellipsis{width:40px;padding:0;justify-content:center;color:var(--mute);font-size:18px}
+  .manage-options .btn.ellipsis{width:40px;padding:0;justify-content:center;color:var(--mute)}
   .manage-options:has([aria-expanded=true]){z-index:3}
   .manage-menu{left:auto;top:100%;right:0;width:240px}
   .manage-menu.up{top:auto;bottom:100%}
@@ -2854,13 +2914,15 @@ const UI = (() => {
   .sync-option{padding:0 8px;border-radius:8px}
   .sync-option:hover{background:var(--side)}.sync-option small{display:block}
   .settings-actions{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+  .theme-options{display:flex;flex-wrap:wrap;gap:4px 20px} .theme-options .sync-option{padding:0 8px 0 0}
   .settings-wrap .danger{border-color:var(--bad);color:var(--bad)}
   .settings-confirm{padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--side);display:grid;gap:8px}
   .settings-keys{display:grid;grid-template-columns:160px 1fr;gap:8px 16px;margin:0;font-size:13px;align-items:center}
   .settings-keys dd{margin:0}
   .settings-shortcut-label{margin-bottom:4px;font-weight:500}
   @media(max-width:940px){.settings-course{grid-template-columns:minmax(130px,1fr) minmax(130px,1fr) 56px 40px}}
-  @media(max-width:1060px){.cal-verb{display:none}.cal-chip{padding-inline:4px}}
+  
+  .cal-day{container-type:inline-size} @container (max-width:92px){.cal-verb{display:none}}
   @media(max-width:1120px){.manage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @media(max-width:1280px){.cal-layout{grid-template-columns:minmax(0,1fr)}.cal-aside{grid-template-columns:repeat(2,minmax(0,1fr))}.cal-aside>[aria-label='Found in announcements']{grid-column:1/-1;order:1}}
   .crs{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 10px;border-radius:8px}
@@ -2911,7 +2973,7 @@ const UI = (() => {
   .chip{font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;white-space:nowrap} .chip.ok{color:var(--ok);background:var(--ok-soft)} .chip.warn{color:var(--warn);background:var(--warn-soft)}
   .ann{display:flex;gap:10px;padding:10px 8px;margin:2px -8px 0;border-radius:8px;border:0;background:none;width:calc(100% + 16px);text-align:left;cursor:pointer}
   .tree-pane .ann{margin:2px 0 0;width:100%}
-  .ann.sel,.tr.sel{box-shadow:inset 3px 0 0 var(--acc)} .ann.sel{background:var(--acc-soft)}
+  .ann,.tr{position:relative} .ann.sel::before,.tr.sel::before{content:"";position:absolute;left:0;top:7px;bottom:7px;width:3px;border-radius:3px;background:var(--acc)} .ann.sel{background:var(--acc-soft)}
   .u.seen{border:1.5px solid var(--ctl)} .u.unread{background:var(--acc)}
   .ann .u{flex:none;margin-top:6px;width:8px;height:8px;border-radius:50%}
   .ann .pv{display:block;font-size:13px;color:var(--mute);line-height:1.4;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -2929,7 +2991,8 @@ const UI = (() => {
   .banner{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:10px;margin:0;background:var(--warn-soft);color:#7C2D12;font-size:13px}
   .foot-alert{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;padding:4px 10px;margin:0 -10px;border-radius:8px;background:var(--warn-soft);color:var(--warn);font-weight:500}
   .foot-alert a{display:inline-flex;align-items:center;min-height:40px;text-decoration:underline;color:inherit}
-  .skel{background:linear-gradient(90deg,#EEECE6,#F6F5F1,#EEECE6);background-size:200% 100%;animation:sk 1.2s infinite;border-radius:8px;height:120px}
+  .skel{background:linear-gradient(90deg,#EEECE6,#F6F5F1,#EEECE6);background-size:200% 100%;animation:sk 1.6s linear infinite;border-radius:8px;height:120px}
+  .skel-row{display:grid;align-content:center}
   @keyframes sk{to{background-position:-200% 0}}
   /* course view */
   main.course{height:100vh;display:flex;flex-direction:column;min-width:0}
@@ -2953,7 +3016,7 @@ const UI = (() => {
   .tree{display:flex;flex-direction:column;gap:1px}
   .tr{display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 8px;border:0;border-radius:7px;background:none;cursor:pointer;text-align:left;width:100%}
   .tr:hover{background:#F1F0EB;color:inherit} .tr.sel{background:var(--acc-soft)}
-  .tr .chev{flex:none;width:14px;color:var(--mute);font-size:11px}
+  .tr .chev{flex:none;display:flex;width:14px;color:var(--mute)}
   .tr .tt{flex:1;min-width:0;display:flex;flex-direction:column;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .tr .tt>span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;line-height:1.35} .tr .tt b{font-weight:600;line-height:1.3} .tr .tt small{font-size:12px;color:var(--mute)}
   .preview-pane{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px;padding:18px 24px;overflow:auto}
@@ -2995,7 +3058,7 @@ const UI = (() => {
   .due-row:first-of-type{border-top:0}
   .date{text-align:center;line-height:1.1} .date span{display:block;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase} .date b{font-size:22px;font-weight:600}
   details.panel summary{cursor:pointer;min-height:40px;display:flex;align-items:center}
-  .page a:not(.card,.due,.file,.search-result),.cal-event a,.cal-suggestion a,.course-inner .panel>a,.settings-course>a,.attachment-preview a{display:inline-flex;align-items:center;min-height:40px}
+  .page a:not(.card,.due,.file,.search-result),.cal-event a,.cal-suggestion a,.course-inner .panel>a,.settings-course>a,.attachment-preview a{display:inline-flex;align-items:center;gap:4px;min-height:40px}
   .settings-course select{appearance:none;padding-right:28px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%235B616E'/%3E%3C/svg%3E") no-repeat right 8px center}
   /* narrow windows and browser zoom */
   @media(max-width:900px){.side{flex-basis:208px;padding-inline:10px}.page,.course-inner{padding:20px 18px}.ch{padding-inline:18px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -3151,10 +3214,10 @@ const UI = (() => {
     const count = (vm.deadlines || []).filter((d) => Core.intersectsDays(d, monday, Core.addDays(monday, 6))).length;
     return `<div class="brand">${Brand.wordmark('Lightspace', 'class="brand-word"')}</div>
       ${vm.noCoursesSaved ? '' : `<div class="sem">
-        <button type="button" data-a="sem" aria-expanded="${S.semOpen}" ${S.semOpen ? 'aria-controls="semester-options"' : ''}><span><span class="lbl" style="display:block;font-size:11px">Semester</span><b>${esc(s.label)}</b></span><span aria-hidden="true">▾</span></button>
-        ${S.semOpen ? `<ul class="menu" id="semester-options">${vm.semesters.filter((x) => x.courses.length || x.key === s.key).map((x) => `<li><button data-a="pick" data-k="${esc(x.key)}" ${x.key === s.key ? 'aria-current="true"' : ''}><span>${esc(x.label)}${x.key === s.key ? ' ✓' : ''}</span><small style="color:var(--mute)">${((n) => n + (n === 1 ? ' course' : ' courses'))(x.courses.filter((course) => !vm.hidden.has(course.id)).length)}</small></button></li>`).join('')}</ul>` : ''}
+        <button type="button" data-a="sem" aria-expanded="${S.semOpen}" ${S.semOpen ? 'aria-controls="semester-options"' : ''}><span><span class="lbl" style="display:block;font-size:11px">Semester</span><b>${esc(s.label)}</b></span>${Kit.icon('down', 16)}</button>
+        ${S.semOpen ? `<ul class="menu" id="semester-options">${vm.semesters.filter((x) => x.courses.length || x.key === s.key).map((x) => `<li><button data-a="pick" data-k="${esc(x.key)}" ${x.key === s.key ? 'aria-current="true"' : ''}><span>${esc(x.label)} ${x.key === s.key ? Kit.icon('check') : ''}</span><small style="color:var(--mute)">${((n) => n + (n === 1 ? ' course' : ' courses'))(x.courses.filter((course) => !vm.hidden.has(course.id)).length)}</small></button></li>`).join('')}</ul>` : ''}
       </div>`}
-      <button class="btn side-search" data-a="search" aria-haspopup="dialog" aria-keyshortcuts="Control+K"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
+      <button class="btn side-search" data-a="search" aria-haspopup="dialog" aria-keyshortcuts="Control+K">${Kit.icon('search', 15)}<span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
         <div class="navl primary">${nav.map(([view, label]) => {
         const active = S.route.view === view;
         return `<a class="crs hov${active ? ' on' : ''}" href="#/${view === 'home' ? '' : view}" ${active ? 'aria-current="page"' : ''}><span class="t"><b>${label}</b></span>${view === 'calendar' && count ? `<span class="pill warn"><span aria-hidden="true">${count} this week</span><span class="sr-only">${count} due this week</span></span>` : ''}</a>`;
@@ -3173,7 +3236,7 @@ const UI = (() => {
       <div class="foot">
         ${S.signedOut ? '<div class="foot-alert"><span>Signed out of Brightspace</span><a href="/d2l/home">Sign in</a></div>'
           : S.error && S.route.view !== 'home' ? `<div class="foot-alert"><span>${esc(S.error)}</span></div>` : ''}
-        <div class="row"><span data-sync-text>${S.syncing ? 'Syncing…' : vm.syncedAt ? `Synced ${Kit.ago(vm.syncedAt)}` : ''}</span><button class="btn sm" data-a="refresh" aria-disabled="${!!S.syncing}">Refresh</button></div>
+        <div class="row"><span data-sync-text>${S.syncing ? 'Syncing…' : vm.syncedAt ? `Synced ${Kit.ago(vm.syncedAt)}` : ''}</span><button class="btn sm" data-a="refresh" aria-disabled="${!!S.syncing}">${Kit.icon('refresh')}Refresh</button></div>
         <a class="link" href="/d2l/home">Open in Brightspace ${Kit.outGlyph}</a>
       </div>`;
   }
@@ -3183,14 +3246,14 @@ const UI = (() => {
     return `<section aria-labelledby="tw"><div class="ph" style="margin-bottom:6px"><h2 id="tw">${vm.isCurrent && vm.week ? (vm.cards.some((card) => card.kind === 'recent') ? 'This week' : `Week ${vm.week} in your courses`) : 'Your courses'}</h2></div>
       <div class="cards">${vm.cards.map((k) => {
         const c = k.course, head = `<span class="c"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span><span class="course-label" title="${esc(c.name)}">${esc(c.name)}</span><span class="course-code">· ${esc(c.code)}</span></span>`;
-        if (k.kind === 'loading') return `<div class="card" aria-busy="true">${head}<div class="skel" style="height:48px"></div></div>`;
-        if (k.kind === 'missing') return `<a class="card" href="#/course/${c.id}">${head}<span class="m">Not loaded yet</span><span class="d">This course's content isn't saved. Use Refresh to try again.</span><span class="cta">Open course →</span></a>`;
+        if (k.kind === 'loading') return `<div class="card" aria-busy="true">${head}<div class="skel" style="height:19px;width:80%"></div><div class="skel" style="height:19px;width:45%"></div><div style="height:19px"></div></div>`;
+        if (k.kind === 'missing') return `<a class="card" href="#/course/${c.id}">${head}<span class="m">Not loaded yet</span><span class="d">This course’s content isn’t saved. Use Refresh to try again.</span><span class="cta">Open course ${Kit.icon('go')}</span></a>`;
         if (k.kind === 'week') return `<a class="card" href="#/course/${c.id}/content/m:${esc(k.mod.id)}">${head}<span class="m">${esc(Kit.cleanTitle(k.mod.title))}</span>
-          <span class="d">${esc(Kit.range(k.mod.start, k.mod.end))}${k.files ? ` · ${k.files} file${k.files > 1 ? 's' : ''}` : ''}</span><span class="cta">Open week →</span></a>`;
+          <span class="d">${esc(Kit.range(k.mod.start, k.mod.end))}${k.files ? ` · ${k.files} file${k.files > 1 ? 's' : ''}` : ''}</span><span class="cta">Open week ${Kit.icon('go')}</span></a>`;
         if (k.kind === 'gap') return `<a class="card" href="#/course/${c.id}">${head}<span class="m">No Week ${vm.week} module</span>
-          <span class="d">${k.latest ? `Latest: ${esc(Kit.cleanTitle(k.latest.title))}` : ''}${k.latest && k.next ? '<br>' : ''}${k.next ? `Next: ${esc(Kit.cleanTitle(k.next.title))}, from ${esc(Core.fmtDay(k.next.start))}` : ''}</span><span class="cta">Open course →</span></a>`;
+          <span class="d">${k.latest ? `Latest: ${esc(Kit.cleanTitle(k.latest.title))}` : ''}${k.latest && k.next ? '<br>' : ''}${k.next ? `Next: ${esc(Kit.cleanTitle(k.next.title))}, from ${esc(Core.fmtDay(k.next.start))}` : ''}</span><span class="cta">Open course ${Kit.icon('go')}</span></a>`;
         return `<a class="card" href="#/course/${c.id}">${head}<span class="m">Recently updated</span>
-          <span class="d">${k.files.length ? k.files.map((f) => esc(f.title)).join('<br>') : 'No dated files'}</span><span class="cta">Open course →</span></a>`;
+          <span class="d">${k.files.length ? k.files.map((f) => esc(f.title)).join('<br>') : 'No dated files'}</span><span class="cta">Open course ${Kit.icon('go')}</span></a>`;
       }).join('')}</div></section>`;
   }
 
@@ -3198,14 +3261,14 @@ const UI = (() => {
     const c = vm.allById[d.ou] || { name: 'Course', color: '#5B616E' };
     const when = Core.dueTime(d);
     const what = d.role === 'window' ? 'Quiz window' : d.role === 'opens' ? `${d.kind === 'quiz' ? 'Quiz' : 'Item'} opens` : d.role === 'closes' ? 'Closes' : d.kind === 'quiz' ? 'Quiz due' : 'Due';
-    const status = d.kind !== 'assignment' && vm.done.has(Core.doneKey(d)) ? '<span class="chip ok">Done ✓</span>' : d.kind === 'assignment' && d.statusKnown ? (d.submitted ? `<span class="chip ok">Submitted ✓</span>` : `<span class="chip warn">Not submitted</span>`) : `<span class="sub cap">${esc(Core.relDays(vm.today, d.day))}</span>`;
+    const status = d.kind !== 'assignment' && vm.done.has(Core.doneKey(d)) ? `<span class="chip ok">Done ${Kit.icon('check', 12)}</span>` : d.kind === 'assignment' && d.statusKnown ? (d.submitted ? `<span class="chip ok">Submitted ${Kit.icon('check', 12)}</span>` : `<span class="chip warn">Not submitted</span>`) : `<span class="sub cap">${esc(Core.relDays(vm.today, d.day))}</span>`;
     return `<a class="due hov" href="${esc(Kit.safeHref(d.href))}" target="_blank" rel="noopener">
       <span class="w" style="color:${d.day <= Core.addDays(vm.today, 3) ? 'var(--warn)' : 'var(--ink)'}">${esc(Core.fmtDay(d.day))}<br><span style="font-weight:500;color:var(--mute)">${esc(when)}</span></span>
-      <span style="min-width:0"><span class="tt">${esc(d.title)}</span><span class="mt"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span>${esc(c.name)} · ${esc(what)}</span></span>${status}${Kit.blankNote}</a>`;
+      <span style="min-width:0"><span class="tt" title="${esc(d.title)}">${esc(d.title)}</span><span class="mt"><span class="dot" style="background:${c.color};width:8px;height:8px" aria-hidden="true"></span>${esc(c.name)} · ${esc(what)}</span></span>${status}${Kit.blankNote}</a>`;
   }
 
   function duePanel(vm) {
-    if (!vm.groups) return `<section class="panel" aria-labelledby="due" aria-busy="${vm.duePending}"><div class="ph"><h2 id="due">Due in the next 14 days</h2></div>${vm.duePending ? '<div class="skel"></div>' : `<p class="empty">Deadlines aren't loaded. Use Refresh to try again.</p>`}</section>`;
+    if (!vm.groups) return `<section class="panel" aria-labelledby="due" aria-busy="${vm.duePending}"><div class="ph"><h2 id="due">Due in the next 14 days</h2></div>${vm.duePending ? Kit.skelRows(5, 56) : `<p class="empty">Deadlines aren’t loaded. Use Refresh to try again.</p>`}</section>`;
     const g = vm.groups, block = (label, items, color) => items.length ? `<div class="grp"><div class="lbl" style="color:${color || 'var(--mute)'}">${label}</div>${items.map((d) => dueRow(vm, d)).join('')}</div>` : '';
     const body = block('Past due date · not submitted', g.past, 'var(--bad)') + block('This week', g.week, 'var(--warn)') + block('Next 14 days', g.soon);
     const shown = g.past.length + g.week.length + g.soon.length;
@@ -3213,7 +3276,7 @@ const UI = (() => {
     return `<section class="panel" aria-labelledby="due"><div class="ph"><h2 id="due">Due in the next 14 days</h2></div>
       ${body || `<p class="empty">Nothing due in the next 14 days.</p>`}${laterBlock}
       ${vm.datesIncomplete ? `<p class="note warn" role="status">${Kit.INCOMPLETE}</p>` : ''}
-      <p class="note">From assignment folders, quiz windows and the Brightspace calendar. Quizzes your lecturer hasn't given dates in Brightspace can't appear here.</p></section>`;
+      <p class="note">From assignment folders, quiz windows and the Brightspace calendar. Quizzes your lecturer hasn’t given dates in Brightspace can’t appear here.</p></section>`;
   }
 
   const NEWS_SHOWN = 6;
@@ -3224,9 +3287,9 @@ const UI = (() => {
       ${news.length ? news.map((n) => { const c = vm.allById[n.ou] || {}; const unseen = !vm.seen.has(n.id), open = S.open.has('n' + n.id);
         return `<button class="ann hov" data-a="news" data-id="${esc(n.id)}" aria-expanded="${open}"><span class="u ${unseen ? 'unread' : 'seen'}" role="img" aria-label="${unseen ? 'Unread' : 'Seen'}"></span>
           <span style="min-width:0;flex:1"><span style="display:block;font-weight:${unseen ? 600 : 500}">${esc(n.title)}</span>${open ? '' : `<span class="pv">${esc(Kit.preview(n.text))}</span>`}
-          <span class="meta">${esc(c.name || '')} · ${esc(Core.relDays(vm.today, Core.dayKey(n.at)).replace(/^in /, ''))}</span></span></button>
-          ${open ? `<div class="ann-body"><div class="ann-html" data-news-body="${esc(n.id)}"></div><div style="margin-top:8px">${n.attachments ? `<span class="sub">${n.attachments} attachment${n.attachments === 1 ? '' : 's'} · </span>` : ''}<a class="link" href="#/course/${n.ou}/news/${n.id}" aria-label="Open in course: ${esc(n.title)}">Open in course <span aria-hidden="true">→</span></a></div></div>` : ''}`; }).join('')
-        : vm.newsPending ? '<div class="skel"></div>' : `<p class="empty">${vm.newsMissing ? "Announcements aren't loaded. Use Refresh to try again." : 'No announcements this semester.'}</p>`}
+          <span class="meta">${esc([c.name, n.at && Core.relDays(vm.today, Core.dayKey(n.at)).replace(/^in /, '')].filter(Boolean).join(' · '))}</span></span></button>
+          ${open ? `<div class="ann-body"><div class="ann-html" data-news-body="${esc(n.id)}"></div><div style="margin-top:8px">${n.attachments ? `<span class="sub">${n.attachments} attachment${n.attachments === 1 ? '' : 's'} · </span>` : ''}<a class="link" href="#/course/${n.ou}/news/${n.id}" aria-label="Open in course: ${esc(n.title)}">Open in course ${Kit.icon('go')}</a></div></div>` : ''}`; }).join('')
+        : vm.newsPending ? Kit.skelRows(NEWS_SHOWN, 102) : `<p class="empty">${vm.newsMissing ? "Announcements aren’t loaded. Use Refresh to try again." : 'No announcements this semester.'}</p>`}
       ${vm.allNews.length > NEWS_SHOWN ? `<button class="link" data-a="newsAll" aria-expanded="${!!S.allNews}">${S.allNews ? 'Show fewer' : `Show all ${vm.allNews.length}`}</button>` : ''}</section>`;
   }
 
@@ -3262,13 +3325,13 @@ const UI = (() => {
     const greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
     const dateLine = new Intl.DateTimeFormat('en-GB', { timeZone: Core.TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
     return `<div class="page">
-      ${S.signedOut ? `<div class="banner" role="alert"><b>You've been signed out of Brightspace.</b><span style="flex:1">Sign in on the usual NYP page, then come back.</span><a class="btn" href="/d2l/home">Sign in</a></div>` : ''}
+      ${S.signedOut ? `<div class="banner" role="alert"><b>You’ve been signed out of Brightspace.</b><span style="flex:1">Sign in on the usual NYP page, then come back.</span><a class="btn" href="/d2l/home">Sign in</a></div>` : ''}
       ${S.error ? `<div class="banner" role="status"><span style="flex:1">${esc(S.error)}</span><button class="btn sm" data-a="refresh">Retry</button></div>` : ''}
       ${Kit.pageHead(dateLine + (vm.week > 0 ? ` · Week ${vm.week} of ${vm.sem.short}` : vm.isCurrent || vm.noCoursesSaved ? '' : ` · ${vm.sem.label}`), greet + (vm.first ? `, ${vm.first}` : ''),
         `<a class="btn outlook-link" href="${esc(Kit.safeOutHref('https://www.outlook.com/mail/?realm=mymail.nyp.edu.sg'))}" target="_blank" rel="noopener noreferrer">Outlook ${Kit.outGlyph}<span class="sr-only"> (opens in a new tab)</span></a>`)}
       ${visitSummary(vm)}
       ${vm.noCoursesSaved ? noCourses(vm) : ''}
-      ${S.syncing && vm.loading ? `<div class="panel" data-sync-panel><div class="ph"><h2>Getting your courses ready</h2><span class="sub" data-sync-count></span></div>${Kit.progressBar('Course sync')}<p class="note">This first sync reads every course once. After that, Lightspace opens instantly and refreshes in the background.</p></div>` : ''}
+      ${S.syncing && vm.loading ? `<div class="panel sync-toast" data-sync-panel><div class="ph"><h2>Getting your courses ready</h2><span class="sub" data-sync-count></span></div>${Kit.progressBar('Course sync')}<p class="note">Only the first visit takes this long. After that, Lightspace opens straight away.</p></div>` : ''}
       ${vm.noCoursesSaved ? '' : `${assessmentStrip(vm)}
       ${weekCards(vm)}
       <div class="grid">${duePanel(vm)}${newsPanel(vm)}${feedbackPanel(vm)}${filesPanel(vm)}</div>`}
@@ -3278,7 +3341,7 @@ const UI = (() => {
   function noCourses(vm) {
     if (S.signedOut) return '';
     const [title, text] = vm.coursesError
-      ? ["Couldn't reach Brightspace", 'Check your connection, then try again.']
+      ? ["Couldn’t reach Brightspace", 'Check your connection, then try again.']
       : ['No courses saved yet', 'Use Refresh to read your courses from Brightspace.'];
     return `<section class="panel start"><h2>${title}</h2><p class="sub">${text}</p><button class="btn pri" data-a="refresh">Refresh</button></section>`;
   }
@@ -3344,13 +3407,13 @@ const UI = (() => {
       const course = vm.byId[item.ou], announcement = item.sourceNewsId != null;
       const href = announcement ? `#/course/${course.id}/news/${encodeURIComponent(item.sourceNewsId)}` : Kit.safeHref(item.href);
       return `<a class="due hov" href="${esc(href === '#' ? '#/course/' + course.id + '/due' : href)}" ${!announcement && href !== '#' ? 'target="_blank" rel="noopener"' : ''}>
-        <span class="w cap">${esc(item.when)}</span><span><span class="tt">${esc(item.title)}</span><span class="mt">
+        <span class="w cap">${esc(item.when)}</span><span><span class="tt" title="${esc(item.title)}">${esc(item.title)}</span><span class="mt">
         <span class="dot" style="background:${course.color}" aria-hidden="true"></span>${esc(course.name)}${announcement ? ' · From an announcement' : ''}</span></span>
-        <span class="sub">${announcement ? 'Read →' : 'Open ↗'}</span>${!announcement && href !== '#' ? Kit.blankNote : ''}</a>`;
+        <span class="sub">${announcement ? 'Read ' + Kit.icon('go') : 'Open ' + Kit.outGlyph}</span>${!announcement && href !== '#' ? Kit.blankNote : ''}</a>`;
     }).join('');
-    const dates = vm.suggested ? `<p class="note">${vm.suggested} ${vm.suggested === 1 ? 'date' : 'dates'} found in announcements · <a href="#/calendar">Review on Calendar →</a></p>` : '';
+    const dates = vm.suggested ? `<p class="note">${vm.suggested} ${vm.suggested === 1 ? 'date' : 'dates'} found in announcements · <a href="#/calendar">Review on Calendar ${Kit.icon('go', 13)}</a></p>` : '';
     return `<section class="panel assessment-strip" aria-labelledby="assessments"><div class="ph"><h2 id="assessments">Next assessment</h2></div>
-      ${items || (vm.duePending ? '<div class="skel" style="height:56px"></div>' : `<p class="empty">${vm.deadlines ? 'Nothing dated yet.' : "Deadlines aren't loaded."}</p>`)}${dates}</section>`;
+      ${items || (vm.duePending ? Kit.skelRows(3, 56) : `<p class="empty">${vm.deadlines ? 'Nothing dated yet.' : "Deadlines aren’t loaded."}</p>`)}${dates}</section>`;
   }
 
   // ---------- render ----------
@@ -3414,7 +3477,20 @@ const UI = (() => {
     return true;
   }
   const ctx = { get route() { return S.route; }, navigate, refresh: () => later(), preserveFocus, announce, markFeedbackSeen, seedNews, refreshView };
+  /** The page must never be left blank or stuck on placeholders. The next successful render replaces this. */
+  function showFailure(error) {
+    console.error('Lightspace could not draw this page:', error?.name, error?.message);
+    painted.clear();
+    CourseView.state.key = null;
+    main.className = 'home';
+    main.innerHTML = `<div class="page"><h1 class="h">This page didn’t load</h1><section class="panel start"><p class="sub">Something in the course data tripped Lightspace up. Nothing in Brightspace has changed.</p>
+      <div class="row-gap"><a class="btn pri" href="/d2l/home?lightspace">Reload Lightspace</a><a class="btn" href="/d2l/home">Open Brightspace ${Kit.outGlyph}</a>
+      <a class="btn ghost" href="${SettingsView.REPO}/issues" target="_blank" rel="noopener noreferrer">Report a problem ${Kit.outGlyph}</a></div></section></div>`;
+  }
   async function render() {
+    try { await draw(); } catch (error) { showFailure(error); }
+  }
+  async function draw() {
     const vm = S.vm; if (!vm) return;
     const route = S.route, revision = ++renderRevision;
     preserveFocus(side, () => paint(side, sidebar(vm)), (before) =>
@@ -3422,7 +3498,7 @@ const UI = (() => {
     if (S.route.view === 'course') {
       if (main.className !== 'course') { main.className = 'course'; main.innerHTML = ''; painted.delete(main); CourseView.state.key = null; }
       await CourseView.render(main, vm, ctx);
-      if (route === S.route) document.title = `${(vm.allById[route.ou] || {}).name || 'Course'} · Lightspace`;
+      if (route === S.route) document.title = [{ news: 'Announcements', due: 'Due', grades: 'Grades' }[route.tab], (vm.allById[route.ou] || {}).name || 'Course', 'Lightspace'].filter(Boolean).join(' · ');
     } else if (S.route.view === 'home') {
       homeShownAt ??= Date.now();
       main.className = 'home'; document.title = 'Lightspace';
@@ -3448,7 +3524,14 @@ const UI = (() => {
     if (headingRoute === route) { headingRoute = null; focusHeading(); }
   }
 
+  let latestView = null;
+  /** Rebuild and draw. Resolves once the newest rebuild is on screen, even if a later one overtook this call. */
   async function refreshView() {
+    let run = latestView = rebuild();
+    await run;
+    while (run !== latestView) await (run = latestView);
+  }
+  async function rebuild() {
     const revision = ++viewRevision;
     try {
       const vm = await buildVM(S.route, S.semKey);
@@ -3458,7 +3541,8 @@ const UI = (() => {
       S.error = null;
     } catch (e) {
       if (revision !== viewRevision) return;
-      S.error = "Couldn't load your saved data. Use Refresh to try again.";
+      if (!S.vm) { showFailure(e); return; }
+      S.error = "Couldn’t update this page. You’re seeing the last copy.";
     }
     await render();
   }
@@ -3496,12 +3580,12 @@ const UI = (() => {
       const total = count + lists.length;
       S.syncing = { done, total };
       paintSync();
-      const onProgress = (progress) => { if (progress.error) failure = "Couldn't refresh some courses. You're seeing the saved copy."; S.syncing = { done: ++done, total }; paintSync(); };
+      const onProgress = (progress) => { if (progress.error) failure = "Couldn’t refresh some courses. You’re seeing the saved copy."; S.syncing = { done: ++done, total }; paintSync(); };
       const options = { force, onProgress };
       const grade = S.route.view === 'course' && force ? Data.grades(S.route.ou, { force }).catch(() => null) : null;
       await Promise.all([...lists.map((sem) => Data.syncSemester(sem, options)), grade]);
       if (!failure) S.fullSync = { at: Date.now(), count, seconds: Math.round((performance.now() - start) / 1000) };
-    } catch { failure = "Couldn't refresh. You're seeing the saved copy."; }
+    } catch { failure = "Couldn’t refresh. You’re seeing the saved copy."; }
     finally {
       clearTimeout(timer); timer = null;
       S.syncing = null;
@@ -3610,11 +3694,31 @@ const UI = (() => {
     }
   }
 
+  /** A tab left open keeps up with the date, and catches up when you come back to it. Only the last two cases ask Brightspace for anything. */
+  function watchClock() {
+    let hiddenAt = Date.now();
+    const catchUp = () => {
+      if (!S.vm || S.syncing) return;
+      if (S.signedOut) { Data.courses({ force: true }).catch(() => {}); return; } // one request shows whether you’ve signed in again
+      if (Date.now() - hiddenAt > 5 * 60e3) Data.beginVisit();
+      refreshView();
+    };
+    document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else catchUp(); });
+    window.addEventListener('online', () => { if (S.error && Data.policy !== 'manual') sync(true); });
+    setInterval(() => {
+      if (document.hidden || !S.vm || S.syncing) return;
+      if (S.vm.today !== Core.dayKey(new Date())) { refreshView(); return; }
+      const text = side.querySelector('[data-sync-text]');
+      if (text && S.vm.syncedAt) text.textContent = `Synced ${Kit.ago(S.vm.syncedAt)}`;
+    }, 60e3);
+  }
+
   async function mount(el) {
-    await SettingsView.loadAppearance();
+    SettingsView.applyHint(); // before the first paint, so dark mode never flashes white
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-    el.innerHTML = `<a class="btn pri skip-link" href="#lightspace-main">Skip to content</a><div class="sr-only" data-live role="status" aria-live="polite"></div><div class="app"><nav class="side" aria-label="Lightspace"></nav><main id="lightspace-main" class="home" tabindex="-1"><div class="page" aria-busy="true"><div class="skel"></div><div class="skel"></div></div></main></div>`;
+    el.innerHTML = `<a class="btn pri skip-link" href="#lightspace-main">Skip to content</a><div class="sr-only" data-live role="status" aria-live="polite"></div><div class="app"><nav class="side" aria-label="Lightspace"></nav><main id="lightspace-main" class="home" tabindex="-1"><div class="page" aria-busy="true"><div class="skel" style="height:60px;width:280px"></div><div class="skel" style="height:232px"></div></div></main></div>`;
     side = el.querySelector('.side'); main = el.querySelector('main');
+    await SettingsView.loadAppearance();
     live = el.querySelector('[data-live]');
     el.querySelector('.skip-link').addEventListener('click', (e) => {
       e.preventDefault(); focusHeading(); document.activeElement.scrollIntoView({ block: 'nearest' });
@@ -3672,6 +3776,7 @@ const UI = (() => {
     window.addEventListener('lightspace:signedout', () => { S.signedOut = true; render(); });
     window.addEventListener('lightspace:signedin', () => { S.signedOut = false; later(); });
     Data.watchTabs();
+    watchClock();
     S.route = parseRoute();
     lastVisit = await Data.Prefs.get('lastVisit', null);
     S.shortcuts = await Data.Prefs.get('singleKeyShortcuts', true);

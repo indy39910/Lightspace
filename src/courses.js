@@ -8,12 +8,12 @@ const CoursesView = (() => {
     const hidden = vm.hidden.has(course.id), pinned = vm.pinned.has(course.id);
     const button = (action, label, attrs = '') =>
       `<button type="button" role="${action === 'move' ? 'menuitemradio' : 'menuitem'}" data-a="manage-${action}" data-id="${course.id}" ${attrs}>${label}</button>`;
-    const choices = vm.semesters.map((s) => button('move', esc(s.label) + (s.key === sem.key ? ' ✓' : ''),
+    const choices = vm.semesters.map((s) => button('move', `<span>${esc(s.label)}</span>${s.key === sem.key ? Kit.icon('check') : ''}`,
       `data-k="${esc(s.key)}" aria-checked="${s.key === sem.key}"`)).join('');
     return `<div class="manage-options">
       ${hidden && !compact ? `<button type="button" class="btn" data-a="manage-hide" data-id="${course.id}" aria-label="Show ${esc(course.name)}">Show</button>` : ''}
       <button type="button" class="btn ghost ellipsis" data-a="manage-menu" data-id="${course.id}" aria-label="Options for ${esc(course.name)}"
-        aria-haspopup="menu" aria-expanded="${open}">⋯</button>
+        aria-haspopup="menu" aria-expanded="${open}">${Kit.icon('more', 18)}</button>
       ${open ? `<div role="menu" aria-label="Options for ${esc(course.name)}" class="menu manage-menu">
         ${button('pin', pinned ? 'Unpin from sidebar' : 'Pin to top of sidebar')}
         <div role="group" aria-labelledby="move-${course.id}"><div class="lbl" id="move-${course.id}">Move to semester</div>${choices}</div>
@@ -48,7 +48,7 @@ const CoursesView = (() => {
       if (!courses.length) return [];
       const open = q || (disclosures.get(sem.key) ?? sem.key !== 'other');
       return [`<details class="manage-group" data-sem="${esc(sem.key)}" ${open ? 'open' : ''}>
-        <summary><strong>${esc(sem.label)}</strong>${sem.key === vm.curKey ? '<span class="pill ok">Current</span>' : ''}
+        <summary>${Kit.icon('right')}<strong>${esc(sem.label)}</strong>${sem.key === vm.curKey ? '<span class="pill ok">Current</span>' : ''}
         <span class="sub">${courses.length} ${courses.length === 1 ? 'course' : 'courses'}</span></summary>
         <div class="manage-grid">${courses.map((c) => courseCard(c, sem, vm)).join('')}</div></details>`];
     }).join('');

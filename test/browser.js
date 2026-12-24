@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require('playwright-core');
+const { chromium, firefox } = require('playwright-core');
 
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || [
   path.join(process.env.PROGRAMFILES || '', 'Google/Chrome/Application/chrome.exe'),
@@ -9,8 +9,9 @@ const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
 ].find((candidate) => fs.existsSync(candidate));
 
-/** An installed Chrome, Edge or Chromium, without a display. */
-const launch = () => chromium.launch(executablePath ? { executablePath } : {});
+/** An installed Chrome, Edge or Chromium, without a display. BROWSER=firefox uses Playwright's Firefox (npx playwright-core install firefox). */
+const isFirefox = process.env.BROWSER === 'firefox';
+const launch = () => isFirefox ? firefox.launch() : chromium.launch(executablePath ? { executablePath } : {});
 
 /** File names and contents of an uncompressed ZIP. */
 function storedZipEntries(zip) {
@@ -27,4 +28,4 @@ function storedZipEntries(zip) {
   }
   return entries;
 }
-module.exports = { launch, storedZipEntries };
+module.exports = { launch, isFirefox, storedZipEntries };

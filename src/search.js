@@ -3,7 +3,7 @@ const Search = (() => {
   const scopeLabels = [['course', 'This course'], ['semester', 'This semester'], ['all', 'All semesters']];
   const groupLabels = { deadline: 'Deadlines', news: 'Announcements', quiz: 'Quizzes & links', link: 'Quizzes & links', module: 'Modules', file: 'Files' };
   const typeLabels = { deadline: 'DUE', news: 'NEWS', quiz: 'QUIZ', link: 'LINK', module: 'MOD' };
-  let dialog, input, list, loadBox, scopes, count, invoker, vm, route, navigate;
+  let dialog, input, list, loadBox, hint, scopes, count, invoker, vm, route, navigate;
   let reading = false, scope, index = [], matches = [], missing = [], active = 0, revision = 0;
   const loading = new Set();
   const PER_GROUP = 25;
@@ -13,17 +13,18 @@ const Search = (() => {
     dialog.className = 'search-dialog';
     dialog.setAttribute('aria-label', 'Search');
     dialog.innerHTML = `<div class="search-top">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      ${Kit.icon('search', 18)}
       <input type="search" role="combobox" aria-label="Search saved course data" placeholder="Search course data" aria-autocomplete="list" aria-controls="search-results" aria-expanded="false" autocomplete="off" autofocus>
       <button class="btn ghost" type="button" data-search="close" aria-label="Esc, close search"><kbd>Esc</kbd></button></div>
       <div class="search-scopes"><div role="group" aria-label="Search scope"></div><span role="status"></span></div>
-      <div id="search-results" role="listbox" aria-label="Results" tabindex="-1"></div><div class="search-load"></div>
+      <div id="search-results" role="listbox" aria-label="Results" tabindex="-1"></div><p class="search-hint"></p><div class="search-load"></div>
       <footer><span>↑ ↓ move</span><span>Enter open</span><span>Ctrl + Enter open in Brightspace</span><span>Searches saved course data</span></footer>`;
     input = dialog.querySelector('input');
     list = dialog.querySelector('#search-results');
     scopes = dialog.querySelector('[role=group]');
     count = dialog.querySelector('[role=status]');
     loadBox = dialog.querySelector('.search-load');
+    hint = dialog.querySelector('.search-hint');
     input.addEventListener('input', () => repaint());
     dialog.addEventListener('click', onClick);
     dialog.addEventListener('close', () => {
@@ -123,11 +124,14 @@ const Search = (() => {
     });
     list.innerHTML = groups.map(({ label, rows }, i) => `<div role="group" aria-labelledby="search-group-${i}"><div class="search-group lbl" id="search-group-${i}">${label}</div>${rows.join('')}${totals.get(label) > PER_GROUP ? `<p class="note search-more">${totals.get(label) - PER_GROUP} more. Add a word to narrow this down.</p>` : ''}</div>`).join('');
     input.setAttribute('aria-expanded', String(matches.length > 0));
-    loadBox.innerHTML = `${query && !matches.length && !reading ? '<p class="empty">No matches in saved data.</p>' : ''}${missing.map((sem) => {
+    loadBox.innerHTML = `${query && !matches.length && !reading ? `<p class="empty">Nothing saved matches “${esc(query)}”. Try fewer words or another scope.</p>` : ''}${missing.map((sem) => {
       const count = sem.courses.length;
       const name = sem.key === 'other' ? sem.label : 'Semester ' + sem.sem;
       return `<button class="btn" data-search="load" data-key="${esc(sem.key)}" ${loading.has(sem.key) ? 'disabled' : ''}>${loading.has(sem.key) ? 'Loading' : 'Load'} ${esc(name)} (${count} ${count === 1 ? 'course' : 'courses'})</button>`;
     }).join('')}`;
+    hint.hidden = !!query;
+    hint.innerHTML = reading || !index.length ? 'Search titles, topics and announcement text.'
+      : `Search <b>${index.length.toLocaleString('en-SG')}</b> saved titles, topics and announcements. Try a week, a topic or part of a file name.`;
     select(active);
   }
 

@@ -38,7 +38,7 @@ const AnnouncementAttachments = (() => {
           <button class="file hov" type="button" data-a="c-attachment-preview" data-id="${id}" aria-pressed="${preview?.file.id === file.id}">
             <span aria-hidden="true">${Kit.extBadge(extension(file.name))}</span><span><span class="n">${name}</span>${size ? `<small>${esc(size)}</small>` : ''}</span></button>
           <button type="button" class="btn" data-a="c-attachment-download" data-id="${id}" aria-label="Download ${name}" ${view.downloading.has(file.id) ? 'aria-disabled="true"' : ''}>Download</button></div>
-          ${view.errors.has(file.id) ? `<p class="note attachment-error">Couldn't load this file. <a class="link" href="${esc(Kit.safeHref(view.href))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></p>` : ''}
+          ${view.errors.has(file.id) ? `<p class="note attachment-error">Couldn’t load this file. <a class="link" href="${esc(Kit.safeHref(view.href))}" target="_blank" rel="noopener">Open in Brightspace ${Kit.outGlyph}${Kit.blankNote}</a></p>` : ''}
         </div>`;
       }).join('')}</div>
       ${preview ? `<div class="attachment-preview" role="region" aria-label="Attachment preview">
@@ -90,7 +90,7 @@ const AnnouncementAttachments = (() => {
     }
     if (preview.controller.signal.aborted) return;
     paint(view);
-    view.announce(view.errors.has(file.id) ? `Couldn't load ${file.name}.` : `Preview of ${file.name} ${preview.kind === 'none' ? 'is unavailable' : 'opened'}.`);
+    view.announce(view.errors.has(file.id) ? `Couldn’t load ${file.name}.` : `Preview of ${file.name} ${preview.kind === 'none' ? 'is unavailable' : 'opened'}.`);
   }
 
   async function download(view, file) {
@@ -99,7 +99,7 @@ const AnnouncementAttachments = (() => {
     view.errors.delete(file.id);
     paint(view);
     try { Kit.saveBlob(await fetchFile(view, file), Kit.safeName(file.name)); }
-    catch { view.errors.add(file.id); view.announce(`Couldn't load ${file.name}.`); }
+    catch { view.errors.add(file.id); view.announce(`Couldn’t load ${file.name}.`); }
     finally { view.downloading.delete(file.id); paint(view); }
   }
 
@@ -121,7 +121,7 @@ const AnnouncementAttachments = (() => {
     try {
       if (entries.length) Kit.saveBlob(Kit.makeZip(entries), Kit.safeName(view.title) + '.zip');
       view.zipStatus = failed ? `${entries.length ? 'ZIP downloaded. ' : ''}${failed} ${failed === 1 ? 'file' : 'files'} could not be loaded.` : 'ZIP downloaded.';
-    } catch { view.zipStatus = "Couldn't create the ZIP. Try downloading the files individually."; }
+    } catch { view.zipStatus = "Couldn’t create the ZIP. Try downloading the files individually."; }
     view.zipping = false;
     paint(view);
     view.announce(view.zipStatus);
